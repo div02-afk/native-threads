@@ -1,0 +1,85 @@
+"use strict";
+
+const {
+  spawn,
+  spawnTs,
+  join,
+  threadResult,
+  SharedInt,
+  SharedArrayBuffer,
+  SharedString,
+  SharedMutex,
+  RWLock,
+  Semaphore,
+} = require("../build/Release/threaded.node");
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+async function scenario_spawn_join() {
+  const counter = new SharedInt(0);
+  const buffer = new SharedArrayBuffer(8);
+  const text = new SharedString("start");
+  const mutex = new SharedMutex();
+
+  const handles = [spawn(counter, mutex), spawn(buffer, mutex), spawn(text, mutex)];
+  await join(handles);
+
+  assert(counter.get() === 0, "spawn/join should not mutate SharedInt");
+  assert(buffer.read(0, 1)[0] === 0, "spawn/join should not mutate SharedArrayBuffer");
+  assert(text.get() === "start", "spawn/join should not mutate SharedString");
+}
+
+async function scenario_shared_types() {
+  const counter = new SharedInt(10);
+  counter.add(5);
+  assert(counter.get() === 15, "SharedInt add/get failed");
+
+  const buffer = new SharedArrayBuffer(4);
+  buffer.write(0, new Uint8Array([0xAA, 0xBB]), 2);
+  const readBack = buffer.read(0, 2);
+  assert(readBack[0] === 0xAA && readBack[1] === 0xBB, "SharedArrayBuffer read/write failed");
+
+  const text = new SharedString("alpha");
+  text.set("beta");
+  assert(text.get() === "beta", "SharedString get/set failed");
+}
+
+async function scenario_primitives() {
+  const semaphore = new Semaphore(1);
+  assert(semaphore.tryAcquire() === true, "Semaphore first acquire failed");
+  assert(semaphore.tryAcquire() === false, "Semaphore should be empty");
+  semaphore.release();
+  assert(semaphore.current_count() === 1, "Semaphore release/current_count failed");
+
+  const rw = new RWLock();
+  assert(rw.tryReadLock() === true, "RWLock read lock failed");
+  assert(rw.tryReadLock() === true, "RWLock shared read lock failed");
+  rw.readUnlock();
+  rw.readUnlock();
+  assert(rw.tryWriteLock() === true, "RWLock write lock failed");
+  rw.writeUnlock();
+}
+
+async function scenario_spawnTs() {
+  const fibHandle = spawnTs("fib", 10);
+  const sumHandle = spawnTs("sum", 1, 10);
+
+  await join([fibHandle, sumHandle]);
+
+  assert(threadResult(fibHandle) === 55, "spawnTs fib result mismatch");
+  assert(threadResult(sumHandle) === 55, "spawnTs sum result mismatch");
+}
+
+(async () => {
+  console.log("threaded example tests");
+  await scenario_spawn_join();
+  await scenario_shared_types();
+  await scenario_primitives();
+  await scenario_spawnTs();
+  console.log("all example checks passed");
+})().catch((error) => {
+  console.error("example test failed:", error);
+  process.exitCode = 1;
+});

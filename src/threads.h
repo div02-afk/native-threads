@@ -84,11 +84,3 @@ Napi::Value threadResult(const Napi::CallbackInfo& info);
  */
 Napi::Value join(const Napi::CallbackInfo& info);
 
-/**
- * spawnTest(waitMs: number, label?: string) -> External<ThreadHandle>
- *
- * Spawns a thread that sleeps for `waitMs` milliseconds then prints a
- * timestamped completion message to stdout.  Useful for exercising the
- * spawn / join pipeline without real shared data.
- */
-Napi::Value spawnTest(const Napi::CallbackInfo& info);

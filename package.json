@@ -7,7 +7,7 @@
     "build": "cmake-js compile",
     "clean": "cmake-js clean",
     "rebuild": "cmake-js rebuild",
-    "test": "node test.js"
+    "test": "node example/test.js"
   },
   "engines": {
     "node": ">=24"

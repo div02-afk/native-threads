@@ -7,6 +7,8 @@ const {
   spawnTs,
   join,
   threadResult,
+  getWorkerNames,
+  getWorkerInfo,
   SharedInt,
   SharedArrayBuffer,
   SharedString,
@@ -756,6 +758,15 @@ async function scenario7_synchronization_primitives() {
 
 // --- Scenario 8: Robustness & Negative Edge Cases ---
 async function scenario8_negative_cases() {
+  const names = getWorkerNames();
+  assert(Array.isArray(names) && names.length >= 18, "getWorkerNames should return all registered workers");
+  assert(names.includes("fib") && names.includes("multiply"), "getWorkerNames missing expected functions");
+
+  const info = getWorkerInfo();
+  assert(typeof info === "object" && info !== null, "getWorkerInfo should return an object");
+  assert(info.fib && info.fib.arity === 1, "getWorkerInfo fib arity check");
+  assert(info.multiply && info.multiply.arity === 2, "getWorkerInfo multiply arity check");
+
   assertThrows(() => spawnTs("unknownWorkerXYZ", 1), RangeError);
   assertThrows(() => spawnTs("fib", 1, 2), TypeError);
   assertThrows(() => spawnTs("fib", "invalid"), TypeError);

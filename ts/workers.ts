@@ -235,3 +235,8 @@ export function particleObjectInitBench(numParticles: number, steps: number, see
   }
   return totalEnergy;
 }
+
+export function multiply(a: number, b: number): number {
+  return a * b;
+}
+

@@ -5,7 +5,10 @@
 ## Features
 
 - `spawn` and `join` for creating and joining native worker threads.
-- `spawnTs` and `threadResult` for running compiled TypeScript workers through the native worker registry.
+- `spawn` and `join` for creating and joining native worker threads.
+- `spawnTs` and `threadResult` for running compiled TypeScript workers through the dynamic worker registry.
+- `getWorkerNames` and `getWorkerInfo` for introspecting available compiled worker functions and arities at runtime.
+- Dynamic worker resolution: TypeScript exports in `ts/workers.ts` are automatically discovered at build time, generating the `scriptc` profile and C++ dispatch registry with zero manual boilerplate.
 - Shared native wrappers for `SharedInt`, `SharedArrayBuffer`, `SharedString`, and `SharedMutex`.
 - Synchronization primitives for `RWLock`, `Semaphore`, `RecursiveMutex`, and `SpinLock`.
 - A small example consumer project in [`example/`](example/) that uses the built addon.
@@ -30,9 +33,10 @@ npm install
 npm run build
 ```
 
-### Build the scriptc workers
+### Generate and build the scriptc workers
 
 ```bash
+npm run generate:workers
 npm run build:workers
 ```
 

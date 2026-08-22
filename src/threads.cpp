@@ -1,4 +1,4 @@
-﻿#include "threads.h"
+#include "threads.h"
 
 #include "worker_registry.h"
 
@@ -237,5 +237,36 @@ Napi::Value join(const Napi::CallbackInfo& info) {
     auto* worker = new JoinWorker(deferred, std::move(handles));
     worker->Queue();
     return deferred.Promise();
+}
+
+// ===========================================================================
+// getWorkerNames
+// JS: getWorkerNames() -> string[]
+// ===========================================================================
+Napi::Value getWorkerNames(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    const auto& registry = getWorkerRegistry();
+    Napi::Array result = Napi::Array::New(env, registry.size());
+    uint32_t index = 0;
+    for (const auto& pair : registry) {
+        result.Set(index++, Napi::String::New(env, pair.first));
+    }
+    return result;
+}
+
+// ===========================================================================
+// getWorkerInfo
+// JS: getWorkerInfo() -> Record<string, { arity: number }>
+// ===========================================================================
+Napi::Value getWorkerInfo(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    const auto& registry = getWorkerRegistry();
+    Napi::Object result = Napi::Object::New(env);
+    for (const auto& pair : registry) {
+        Napi::Object entry = Napi::Object::New(env);
+        entry.Set("arity", Napi::Number::New(env, pair.second.arity));
+        result.Set(pair.first, entry);
+    }
+    return result;
 }
 

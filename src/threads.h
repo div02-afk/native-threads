@@ -84,3 +84,17 @@ Napi::Value threadResult(const Napi::CallbackInfo& info);
  */
 Napi::Value join(const Napi::CallbackInfo& info);
 
+/**
+ * getWorkerNames() -> string[]
+ *
+ * Returns a list of all registered worker function names.
+ */
+Napi::Value getWorkerNames(const Napi::CallbackInfo& info);
+
+/**
+ * getWorkerInfo() -> Record<string, { arity: number }>
+ *
+ * Returns metadata (such as arity) for all registered worker functions.
+ */
+Napi::Value getWorkerInfo(const Napi::CallbackInfo& info);
+

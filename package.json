@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "build:workers": "cmake -E env PATH=\"./scripts/bin:$PATH\" scriptc build --lib --profile scriptc.workers.json -o .scriptc/workers.lib.a",
+    "generate:workers": "node scripts/generate_workers.js",
+    "build:workers": "node scripts/generate_workers.js && cmake -E env PATH=\"./scripts/bin:$PATH\" scriptc build --lib --profile scriptc.workers.json -o .scriptc/workers.lib.a",
     "build": "cmake-js compile",
     "clean": "cmake-js clean",
     "rebuild": "cmake-js rebuild",

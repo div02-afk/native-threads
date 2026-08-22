@@ -14,14 +14,28 @@ else()
     find_program(SCRIPTC_EXECUTABLE NAMES scriptc.cmd scriptc REQUIRED)
 endif()
 
+find_program(NODE_EXECUTABLE NAMES node node.exe REQUIRED)
+
 set(SCRIPTC_WORKER_PROFILE ${CMAKE_SOURCE_DIR}/scriptc.workers.json)
 set(SCRIPTC_WORKER_ARCHIVE ${CMAKE_SOURCE_DIR}/.scriptc/workers.lib.a)
+set(GENERATED_WORKER_REGISTRY ${CMAKE_SOURCE_DIR}/src/worker_registry.generated.cpp)
 
 if(WIN32)
     set(ENV_PATH_SEP ";")
 else()
     set(ENV_PATH_SEP ":")
 endif()
+
+add_custom_command(
+    OUTPUT ${SCRIPTC_WORKER_PROFILE} ${GENERATED_WORKER_REGISTRY}
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/generate_workers.js
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    DEPENDS ${CMAKE_SOURCE_DIR}/ts/workers.ts ${CMAKE_SOURCE_DIR}/scripts/generate_workers.js
+    COMMENT "Generating worker profile and C++ registry from ts/workers.ts"
+    VERBATIM
+)
+
+add_custom_target(generate_workers_target DEPENDS ${SCRIPTC_WORKER_PROFILE} ${GENERATED_WORKER_REGISTRY})
 
 add_custom_command(
     OUTPUT ${SCRIPTC_WORKER_ARCHIVE}
@@ -33,16 +47,17 @@ add_custom_command(
 )
 
 add_custom_target(scriptc_workers DEPENDS ${SCRIPTC_WORKER_ARCHIVE})
+add_dependencies(scriptc_workers generate_workers_target)
 
 add_library(${PROJECT_NAME} SHARED
     src/addon.cpp
     src/threads.cpp
-    src/worker_registry.cpp
+    src/worker_registry.generated.cpp
     src/shared_types.cpp
     ${CMAKE_JS_SRC}
 )
 
-add_dependencies(${PROJECT_NAME} scriptc_workers)
+add_dependencies(${PROJECT_NAME} scriptc_workers generate_workers_target)
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
     PREFIX ""

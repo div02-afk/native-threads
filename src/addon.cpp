@@ -8,6 +8,8 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set("spawnTs",   Napi::Function::New(env, spawnTs));
     exports.Set("join",      Napi::Function::New(env, join));
     exports.Set("threadResult", Napi::Function::New(env, threadResult));
+    exports.Set("getWorkerNames", Napi::Function::New(env, getWorkerNames));
+    exports.Set("getWorkerInfo", Napi::Function::New(env, getWorkerInfo));
 
     // Shared data types (JS constructors)
     SharedIntWrapper::Init(env, exports);

@@ -5,6 +5,8 @@ const {
   spawnTs,
   join,
   threadResult,
+  getWorkerNames,
+  getWorkerInfo,
   SharedInt,
   SharedArrayBuffer,
   SharedString,
@@ -75,13 +77,26 @@ async function scenario_primitives() {
 }
 
 async function scenario_spawnTs() {
+  const names = getWorkerNames();
+  assert(Array.isArray(names), "getWorkerNames should return an array");
+  assert(names.includes("fib"), "getWorkerNames should contain fib");
+  assert(names.includes("multiply"), "getWorkerNames should contain dynamically resolved multiply");
+
+  const info = getWorkerInfo();
+  assert(typeof info === "object" && info !== null, "getWorkerInfo should return an object");
+  assert(info.fib && info.fib.arity === 1, "getWorkerInfo fib arity mismatch");
+  assert(info.sum && info.sum.arity === 2, "getWorkerInfo sum arity mismatch");
+  assert(info.multiply && info.multiply.arity === 2, "getWorkerInfo multiply arity mismatch");
+
   const fibHandle = spawnTs("fib", 10);
   const sumHandle = spawnTs("sum", 1, 10);
+  const multHandle = spawnTs("multiply", 6, 7);
 
-  await join([fibHandle, sumHandle]);
+  await join([fibHandle, sumHandle, multHandle]);
 
   assert(threadResult(fibHandle) === 55, "spawnTs fib result mismatch");
   assert(threadResult(sumHandle) === 55, "spawnTs sum result mismatch");
+  assert(threadResult(multHandle) === 42, "spawnTs multiply result mismatch");
 }
 
 (async () => {

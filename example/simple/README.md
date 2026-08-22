@@ -8,16 +8,21 @@ A minimal quickstart project demonstrating how to use `threaded`.
 2. **Worker Execution**: Spawning native OS worker threads running compiled TypeScript workers (`spawnTs`, `join`, `threadResult`).
 3. **Shared Memory**: Using atomic counters (`SharedInt`) and synchronization (`SharedMutex`).
 
-## Running
+## Building & Running
 
-From the repository root:
+1. Generate the simple worker definitions and build the native addon (from the repository root):
 
 ```bash
-npm run example:simple
+npm run generate:workers:simple
+npm run build
 ```
 
-Or from this directory:
+2. Run the simple example:
 
 ```bash
+# From repository root
+npm run example:simple
+
+# Or from this directory
 npm start
 ```

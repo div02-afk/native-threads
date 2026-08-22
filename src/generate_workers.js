@@ -272,11 +272,12 @@ function main() {
     console.log(`  - ${w.name}(${paramList}): ${w.returns} [arity: ${w.arity}]`);
   }
 
-  const entryRel = path.relative(ROOT_DIR, mainEntry);
+  const profileDir = path.dirname(outProfile);
+  const entryRel = path.relative(profileDir, mainEntry);
   const jsonContent = generateScriptcJson(allWorkers, entryRel);
-  ensureDirSync(path.dirname(outProfile));
+  ensureDirSync(profileDir);
   fs.writeFileSync(outProfile, jsonContent, "utf-8");
-  console.log(`[generate_workers] Written ${path.relative(ROOT_DIR, outProfile)}`);
+  console.log(`[generate_workers] Written ${path.relative(ROOT_DIR, outProfile)} (entry: ${entryRel.replace(/\\/g, "/")})`);
 
   const cppContent = generateCppRegistry(allWorkers);
   ensureDirSync(path.dirname(outCpp));

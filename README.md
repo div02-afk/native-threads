@@ -56,24 +56,48 @@ threaded/
 npm install
 ```
 
-### Generating & Building Workers
+### Full Build (Includes Worker Generation & Compilation)
 
-Generate the `scriptc` profile and C++ registry mapping from the worker definitions:
+Running `npm run build` executes an end-to-end build:
+
+1. **Automatic Worker Generation**: CMake detects worker changes and runs `src/generate_workers.js` to create `.scriptc/scriptc.workers.json` and `src/worker_registry.generated.cpp`.
+2. **Worker Compilation**: Compiles the worker profile with `scriptc` into `.scriptc/workers.lib.a`.
+3. **Addon Compilation**: Compiles all native C++ sources and links `.scriptc/workers.lib.a` into `build/Release/threaded.node`.
 
 ```bash
-# Generate from default complex workers (or pass --dir / --file)
-npm run generate:workers
-
-# Generate from simple example workers
-npm run generate:workers:simple
-
-# Build compiled worker archive with scriptc
-npm run build:workers
+npm run build
 ```
 
-### Compiling Native Addon
+### Targeting Specific Example Workers
+
+By default, the build targets the comprehensive [`example/complex/workers.ts`](example/complex/workers.ts). You can switch target worker directories before building:
 
 ```bash
+# Target simple example workers (fib, sum, multiply)
+npm run generate:workers:simple
+npm run build
+
+# Target complex example workers (default: all math, simulation, and benchmark workers)
+npm run generate:workers:complex
+npm run build
+
+# Target custom directory or file
+node src/generate_workers.js --dir path/to/workers_dir
+npm run build
+```
+
+### Individual Build Steps
+
+If you want to run stages individually:
+
+```bash
+# 1. Regenerate profile and C++ registry only
+npm run generate:workers
+
+# 2. Compile worker archive (.scriptc/workers.lib.a)
+npm run build:workers
+
+# 3. Compile C++ addon (cmake-js compile)
 npm run build
 ```
 

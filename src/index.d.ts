@@ -1,3 +1,5 @@
+import type { Buffer } from "node:buffer";
+
 /**
  * Threaded: High-performance Node.js Native Multithreading Addon with Scriptc Worker Integration
  */

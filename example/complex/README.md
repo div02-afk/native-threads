@@ -20,16 +20,21 @@ An advanced multi-threading architecture showcase demonstrating high-performance
    - `RecursiveMutex`: Nested re-entrant thread mutex
    - `SpinLock`: Low-latency busy-wait atomic lock
 
-## Running
+## Building & Running
 
-From the repository root:
+1. Generate the complex worker definitions and build the native addon (from the repository root):
 
 ```bash
-npm run example:complex
+npm run generate:workers:complex
+npm run build
 ```
 
-Or from this directory:
+2. Run the complex example:
 
 ```bash
+# From repository root
+npm run example:complex
+
+# Or from this directory
 npm start
 ```

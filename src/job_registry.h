@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstddef>
-#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -15,8 +14,6 @@ struct DynamicJobMetadata {
 };
 
 struct DynamicJobEntry {
-    std::string name;
-    std::string symbol;
     size_t arity;
     void* func_ptr;
 };
@@ -32,8 +29,6 @@ public:
 
     void unloadLibrary();
 
-    bool isLoaded() const;
-    bool hasJob(const std::string& name) const;
     bool getJobMetadata(const std::string& name, size_t& outArity) const;
     double invoke(const std::string& name, const std::vector<double>& args);
 

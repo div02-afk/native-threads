@@ -16,11 +16,7 @@ try {
   }
 }
 
-const {
-  buildJobSharedLibrary,
-  resolveJobFiles,
-  getSharedLibExtension,
-} = require("./src/job_compiler");
+const { buildJobSharedLibrary } = require("./src/job_compiler");
 
 let isJobsLoaded = false;
 
@@ -31,9 +27,7 @@ function findDefaultJobSource() {
     path.join(process.cwd(), "workers.ts"),
     path.join(process.cwd(), "src", "jobs.ts"),
     path.join(__dirname, ".threaded", "jobs.manifest.json"),
-    path.join(__dirname, "example", "complex", "jobs.ts"),
     path.join(__dirname, "example", "complex", "workers.ts"),
-    path.join(__dirname, "example", "simple", "jobs.ts"),
     path.join(__dirname, "example", "simple", "workers.ts"),
   ];
 

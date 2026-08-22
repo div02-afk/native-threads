@@ -1,4 +1,4 @@
-import type { Buffer } from "node:buffer";
+/// <reference types="node" />
 
 /**
  * Threaded: High-performance Node.js Native Multithreading Addon with JIT Job Compilation
@@ -197,31 +197,31 @@ export namespace jobs {
 }
 
 export namespace sync {
-  export const SharedMutex: typeof import("./index.js").SharedMutex;
-  export const Mutex: typeof import("./index.js").SharedMutex;
-  export const RWLock: typeof import("./index.js").RWLock;
-  export const Semaphore: typeof import("./index.js").Semaphore;
-  export const RecursiveMutex: typeof import("./index.js").RecursiveMutex;
-  export const SpinLock: typeof import("./index.js").SpinLock;
+  export const SharedMutex: typeof import("threaded").SharedMutex | (new () => SharedMutex);
+  export const Mutex: typeof SharedMutex;
+  export const RWLock: new () => import("threaded").RWLock;
+  export const Semaphore: new (initialPermits?: number) => import("threaded").Semaphore;
+  export const RecursiveMutex: new () => import("threaded").RecursiveMutex;
+  export const SpinLock: new () => import("threaded").SpinLock;
 }
 
 export namespace shared {
-  export const SharedInt: typeof import("./index.js").SharedInt;
-  export const Int: typeof import("./index.js").SharedInt;
-  export const SharedArrayBuffer: typeof import("./index.js").SharedArrayBuffer;
-  export const Buffer: typeof import("./index.js").SharedArrayBuffer;
-  export const SharedString: typeof import("./index.js").SharedString;
-  export const String: typeof import("./index.js").SharedString;
-  export const SharedMutex: typeof import("./index.js").SharedMutex;
-  export const Mutex: typeof import("./index.js").SharedMutex;
+  export const SharedInt: new (initialValue?: number) => import("threaded").SharedInt;
+  export const Int: typeof SharedInt;
+  export const SharedArrayBuffer: new (size: number) => import("threaded").SharedArrayBuffer;
+  export const Buffer: typeof SharedArrayBuffer;
+  export const SharedString: new (initialText?: string) => import("threaded").SharedString;
+  export const String: typeof SharedString;
+  export const SharedMutex: new () => import("threaded").SharedMutex;
+  export const Mutex: typeof SharedMutex;
 }
 
 export namespace threads {
-  export const spawn: typeof import("./index.js").spawn;
-  export const spawnJob: typeof import("./index.js").spawnJob;
-  export const join: typeof import("./index.js").join;
-  export const result: typeof import("./index.js").threadResult;
-  export const threadResult: typeof import("./index.js").threadResult;
+  export const spawn: typeof import("threaded").spawn;
+  export const spawnJob: typeof import("threaded").spawnJob;
+  export const join: typeof import("threaded").join;
+  export const result: typeof import("threaded").threadResult;
+  export const threadResult: typeof import("threaded").threadResult;
 }
 
 declare const threaded: {

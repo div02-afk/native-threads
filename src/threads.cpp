@@ -1,16 +1,10 @@
 #include "threads.h"
 
-#include <chrono>
-#include <iostream>
 #include <mutex>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 #include <variant>
-
-// Serialises stdout writes so log lines from concurrent threads don't interleave.
-static std::mutex s_cout_mutex;
 
 // ===========================================================================
 // JoinWorker

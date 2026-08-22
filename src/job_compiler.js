@@ -66,18 +66,12 @@ function parseJobExportsFromFile(filePath) {
   const jobs = [];
   const seen = new Set();
 
-  // Match: export [async] function name(params): returnType {
-  const fnRegex = /export\s+(?:async\s+)?function\s+([a-zA-Z0-9_$]+)\s*\(([\s\S]*?)\)\s*(?::\s*([a-zA-Z0-9_$]+))?\s*\{/g;
-  let match;
-  while ((match = fnRegex.exec(cleanCode)) !== null) {
-    const name = match[1];
-    if (seen.has(name)) continue;
+  function registerJob(name, paramsRaw, returnTypeRaw) {
+    if (seen.has(name)) return;
     seen.add(name);
 
-    const paramsRaw = match[2];
-    const returnTypeRaw = match[3] || "number";
     const params = parseParameters(paramsRaw, name);
-    const returns = mapTsTypeToScriptc(returnTypeRaw, name, null);
+    const returns = mapTsTypeToScriptc(returnTypeRaw || "number", name, null);
 
     jobs.push({
       name,
@@ -89,26 +83,17 @@ function parseJobExportsFromFile(filePath) {
     });
   }
 
+  // Match: export [async] function name(params): returnType {
+  const fnRegex = /export\s+(?:async\s+)?function\s+([a-zA-Z0-9_$]+)\s*\(([\s\S]*?)\)\s*(?::\s*([a-zA-Z0-9_$]+))?\s*\{/g;
+  let match;
+  while ((match = fnRegex.exec(cleanCode)) !== null) {
+    registerJob(match[1], match[2], match[3]);
+  }
+
   // Match: export const/let/var name = (params): returnType => {
   const arrowRegex = /export\s+(?:const|let|var)\s+([a-zA-Z0-9_$]+)\s*=\s*(?:async\s*)?\(([\s\S]*?)\)\s*(?::\s*([a-zA-Z0-9_$]+))?\s*=>/g;
   while ((match = arrowRegex.exec(cleanCode)) !== null) {
-    const name = match[1];
-    if (seen.has(name)) continue;
-    seen.add(name);
-
-    const paramsRaw = match[2];
-    const returnTypeRaw = match[3] || "number";
-    const params = parseParameters(paramsRaw, name);
-    const returns = mapTsTypeToScriptc(returnTypeRaw, name, null);
-
-    jobs.push({
-      name,
-      symbol: `${ABI_PREFIX}${name}`,
-      params,
-      returns,
-      arity: params.length,
-      file: filePath,
-    });
+    registerJob(match[1], match[2], match[3]);
   }
 
   return jobs;
@@ -179,11 +164,12 @@ function generateScriptcJson(jobs, entryRelativePath) {
 }
 
 function findScriptcExecutable() {
+  const binName = process.platform === "win32" ? "scriptc.cmd" : "scriptc";
   const rootDir = path.resolve(__dirname, "..");
   const candidates = [
-    path.join(rootDir, "node_modules", ".bin", process.platform === "win32" ? "scriptc.cmd" : "scriptc"),
-    path.join(process.cwd(), "node_modules", ".bin", process.platform === "win32" ? "scriptc.cmd" : "scriptc"),
-    process.platform === "win32" ? "scriptc.cmd" : "scriptc",
+    path.join(rootDir, "node_modules", ".bin", binName),
+    path.join(process.cwd(), "node_modules", ".bin", binName),
+    binName,
   ];
 
   for (const c of candidates) {
@@ -191,7 +177,7 @@ function findScriptcExecutable() {
       return c;
     }
   }
-  return process.platform === "win32" ? "scriptc.cmd" : "scriptc";
+  return binName;
 }
 
 function getSharedLibExtension() {

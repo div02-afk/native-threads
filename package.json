@@ -41,6 +41,7 @@
     "node-addon-api": "^8.9.2"
   },
   "devDependencies": {
+    "@types/node": "^22.0.0",
     "cmake-js": "^8.0.0",
     "scriptc": "^0.0.32",
     "typescript": "^7.0.2"

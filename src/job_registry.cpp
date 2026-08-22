@@ -2,7 +2,6 @@
 #include "dynamic_library.h"
 
 #include <stdexcept>
-#include <sstream>
 
 JobRegistry& JobRegistry::instance() {
     static JobRegistry instance;
@@ -39,7 +38,7 @@ bool JobRegistry::loadLibrary(const std::string& libraryPath,
             errorOut = "Failed to resolve job symbol '" + exp.symbol + "' (for '" + exp.name + "') in " + libraryPath;
             return false;
         }
-        newJobs[exp.name] = { exp.name, exp.symbol, exp.arity, fn };
+        newJobs[exp.name] = { exp.arity, fn };
     }
 
     // Replace current loaded library and jobs
@@ -58,16 +57,6 @@ void JobRegistry::unloadLibrary() {
         loaded_lib_->close();
         loaded_lib_.reset();
     }
-}
-
-bool JobRegistry::isLoaded() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return loaded_lib_ && loaded_lib_->isLoaded();
-}
-
-bool JobRegistry::hasJob(const std::string& name) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return jobs_.find(name) != jobs_.end();
 }
 
 bool JobRegistry::getJobMetadata(const std::string& name, size_t& outArity) const {

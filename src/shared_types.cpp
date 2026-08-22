@@ -1,4 +1,4 @@
-﻿#include "shared_types.h"
+#include "shared_types.h"
 
 #include <algorithm>
 #include <stdexcept>
@@ -145,11 +145,13 @@ Napi::Value SharedArrayBufferWrapper::NapiRead(
     size_t offset = info[0].As<Napi::Number>().Uint32Value();
     size_t length = info[1].As<Napi::Number>().Uint32Value();
 
-    auto out = Napi::Buffer<uint8_t>::New(env, length);
-    size_t actually_read = inner_->read(offset, length, out.Data());
+    size_t total_len = inner_->byteLength();
+    size_t readable = (offset >= total_len) ? 0 : std::min(length, total_len - offset);
 
-    if (actually_read < length)
-        return Napi::Buffer<uint8_t>::Copy(env, out.Data(), actually_read);
+    auto out = Napi::Buffer<uint8_t>::New(env, readable);
+    if (readable > 0) {
+        inner_->read(offset, readable, out.Data());
+    }
     return out;
 }
 

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <string>
-#include <iostream>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -90,10 +89,6 @@ public:
 #endif
             handle_ = nullptr;
         }
-    }
-
-    bool isLoaded() const {
-        return handle_ != nullptr;
     }
 
 private:

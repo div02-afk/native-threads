@@ -6,12 +6,43 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_compile_definitions(NAPI_VERSION=7)
 
+if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/node_modules/.bin/scriptc.cmd")
+    set(SCRIPTC_EXECUTABLE "${CMAKE_SOURCE_DIR}/node_modules/.bin/scriptc.cmd")
+elseif(EXISTS "${CMAKE_SOURCE_DIR}/node_modules/.bin/scriptc")
+    set(SCRIPTC_EXECUTABLE "${CMAKE_SOURCE_DIR}/node_modules/.bin/scriptc")
+else()
+    find_program(SCRIPTC_EXECUTABLE NAMES scriptc.cmd scriptc REQUIRED)
+endif()
+
+set(SCRIPTC_WORKER_PROFILE ${CMAKE_SOURCE_DIR}/scriptc.workers.json)
+set(SCRIPTC_WORKER_ARCHIVE ${CMAKE_SOURCE_DIR}/.scriptc/workers.lib.a)
+
+if(WIN32)
+    set(ENV_PATH_SEP ";")
+else()
+    set(ENV_PATH_SEP ":")
+endif()
+
+add_custom_command(
+    OUTPUT ${SCRIPTC_WORKER_ARCHIVE}
+    COMMAND ${CMAKE_COMMAND} -E env "PATH=${CMAKE_SOURCE_DIR}/scripts/bin${ENV_PATH_SEP}$ENV{PATH}" ${SCRIPTC_EXECUTABLE} build --lib --profile ${SCRIPTC_WORKER_PROFILE} -o ${SCRIPTC_WORKER_ARCHIVE}
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    DEPENDS ${SCRIPTC_WORKER_PROFILE} ${CMAKE_SOURCE_DIR}/ts/workers.ts
+    COMMENT "Compiling TypeScript workers with scriptc (with clang wrapper)"
+    VERBATIM
+)
+
+add_custom_target(scriptc_workers DEPENDS ${SCRIPTC_WORKER_ARCHIVE})
+
 add_library(${PROJECT_NAME} SHARED
     src/addon.cpp
     src/threads.cpp
+    src/worker_registry.cpp
     src/shared_types.cpp
     ${CMAKE_JS_SRC}
 )
+
+add_dependencies(${PROJECT_NAME} scriptc_workers)
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
     PREFIX ""
@@ -35,7 +66,12 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
     ${CMAKE_JS_LIB}
+    ${SCRIPTC_WORKER_ARCHIVE}
 )
+
+if(WIN32)
+    target_link_libraries(${PROJECT_NAME} PRIVATE advapi32 iphlpapi ws2_32)
+endif()
 
 target_compile_features(${PROJECT_NAME} PRIVATE
     cxx_std_17

@@ -1,0 +1,29 @@
+{
+  "profile_format": 1,
+  "name": "threaded-workers",
+  "entry": "ts/workers.ts",
+  "emission": "c",
+  "abi": {
+    "prefix": "threaded_workers_",
+    "init_symbol": "threaded_workers_init",
+    "sink_register_symbol": "threaded_workers_set_panic_sink",
+    "collect_symbol": null,
+    "result_reset_symbol": null,
+    "localize_runtime": true,
+    "instance_per_thread": true
+  },
+  "exports": [
+    {
+      "export": "fib",
+      "symbol": "threaded_workers_fib",
+      "params": ["f64"],
+      "returns": "f64"
+    },
+    {
+      "export": "sum",
+      "symbol": "threaded_workers_sum",
+      "params": ["f64", "f64"],
+      "returns": "f64"
+    }
+  ]
+}

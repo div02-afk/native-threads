@@ -1,10 +1,11 @@
-﻿#pragma once
+#pragma once
 #include <napi.h>
 #include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
+#include <condition_variable>
 #include <string>
 #include <vector>
 

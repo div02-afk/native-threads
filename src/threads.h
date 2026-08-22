@@ -1,6 +1,8 @@
 #pragma once
 #include "shared_types.h"  // brings in all SharedXxx structs + wrappers
 #include <memory>
+#include <mutex>
+#include <string>
 #include <thread>
 #include <variant>
 
@@ -12,6 +14,13 @@ using SharedData = std::variant<
     std::shared_ptr<SharedString>
 >;
 
+struct ThreadResultState {
+    std::mutex  mutex;
+    bool        has_result = false;
+    double      result = 0;
+    std::string error;
+};
+
 // ---------------------------------------------------------------------------
 // ThreadHandle
 // Owns a std::thread and the shared data / mutex associated with it.
@@ -21,6 +30,8 @@ struct ThreadHandle {
     SharedData                data;
     std::shared_ptr<SharedMutex> mutex;
     bool                      joined = false;
+    std::shared_ptr<ThreadResultState> result_state =
+        std::make_shared<ThreadResultState>();
 
     // If somehow the handle is destroyed before join(), detach so we don't
     // call std::terminate.
@@ -28,12 +39,12 @@ struct ThreadHandle {
         if (t.joinable()) t.detach();
     }
 
-    // Non-copyable, movable
+    // Non-copyable, non-movable: thread handles are owned through Napi::External.
     ThreadHandle()                               = default;
     ThreadHandle(const ThreadHandle&)            = delete;
     ThreadHandle& operator=(const ThreadHandle&) = delete;
-    ThreadHandle(ThreadHandle&&)                 = default;
-    ThreadHandle& operator=(ThreadHandle&&)      = default;
+    ThreadHandle(ThreadHandle&&)                 = delete;
+    ThreadHandle& operator=(ThreadHandle&&)      = delete;
 };
 
 // ---------------------------------------------------------------------------
@@ -48,6 +59,21 @@ struct ThreadHandle {
  * The External's finaliser deletes the handle when GC'd.
  */
 Napi::Value spawn(const Napi::CallbackInfo& info);
+
+/**
+ * spawnTs(functionName: string, ...args: number[]) -> External<ThreadHandle>
+ *
+ * Spawns a new thread that initializes the scriptc worker runtime and invokes
+ * one compiled TypeScript worker function by registry name.
+ */
+Napi::Value spawnTs(const Napi::CallbackInfo& info);
+
+/**
+ * threadResult(handle: External<ThreadHandle>) -> number | undefined
+ *
+ * Reads the numeric result captured by a completed spawnTs thread.
+ */
+Napi::Value threadResult(const Napi::CallbackInfo& info);
 
 /**
  * join(handles: Array<External<ThreadHandle>>) -> Promise<void>

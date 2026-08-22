@@ -1,0 +1,4 @@
+
+> threaded@1.0.0 prebuild
+> scriptc build --lib --profile scriptc.workers.json -o .scriptc/workers.lib.a
+

@@ -2,11 +2,15 @@
   "name": "threaded",
   "version": "1.0.0",
   "main": "index.js",
-   "scripts": {
+  "scripts": {
+    "build:workers": "cmake -E env PATH=\"./scripts/bin:$PATH\" scriptc build --lib --profile scriptc.workers.json -o .scriptc/workers.lib.a",
     "build": "cmake-js compile",
     "clean": "cmake-js clean",
     "rebuild": "cmake-js rebuild",
-    "test": "node index.js"
+    "test": "node test.js"
+  },
+  "engines": {
+    "node": ">=24"
   },
   "keywords": [],
   "author": "",
@@ -16,6 +20,8 @@
     "node-addon-api": "^8.9.2"
   },
   "devDependencies": {
-    "cmake-js": "^8.0.0"
+    "cmake-js": "^8.0.0",
+    "scriptc": "^0.0.32",
+    "typescript": "^7.0.2"
   }
 }

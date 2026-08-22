@@ -1,13 +1,13 @@
-﻿"use strict";
+"use strict";
 
 const {
-  spawn, join, spawnTest,
+  spawn, spawnTs, join, threadResult, spawnTest,
   SharedInt, SharedArrayBuffer, SharedString,
   SharedMutex, RWLock, Semaphore,
 } = require("./build/Release/threaded.node");
 
-const t0 = Date.now();
-const ts = () => `+${String(Date.now() - t0).padStart(5)}ms`;
+let testStart = Date.now();
+const ts = () => `+${String(Date.now() - testStart).padStart(5)}ms`;
 
 const hr = (title) => {
   console.log(`\n${"─".repeat(56)}`);
@@ -131,22 +131,92 @@ async function scenario_rwlock() {
 }
 
 // ===========================================================================
+// Scenario 6 - scriptc TypeScript workers: run compiled TS functions natively.
+// ===========================================================================
+async function scenario_scriptc_workers() {
+  hr("6. scriptc workers - compiled TypeScript in native threads");
+
+  const expectedFib = (n) => {
+    let a = 0, b = 1;
+    for (let i = 0; i < n; i++) {
+      const tmp = a + b;
+      a = b;
+      b = tmp;
+    }
+    return a;
+  };
+
+  const expectedSum = (from, to) => ((to - from + 1) * (from + to)) / 2;
+
+  const fibN = 35;              // heavier recursion workload (~50ms)
+  const sumFrom = 1, sumTo = 50_000_000; // loop workload (~40ms)
+  const fibFastN = 25;          // fast recursion workload (~1ms)
+
+  console.log(`${ts()} spawning fib(${fibN}), sum(${sumFrom}, ${sumTo}), and fib(${fibFastN})…`);
+  const fibHandle     = spawnTs("fib", fibN);
+  const sumHandle     = spawnTs("sum", sumFrom, sumTo);
+  const fibFastHandle = spawnTs("fib", fibFastN);
+
+  console.log(`${ts()} awaiting join on all worker threads…`);
+  await join([fibHandle, sumHandle, fibFastHandle]);
+
+  const fibResult     = threadResult(fibHandle);
+  const sumResult     = threadResult(sumHandle);
+  const fibFastResult = threadResult(fibFastHandle);
+
+  const expectedFibVal     = expectedFib(fibN);
+  const expectedSumVal     = expectedSum(sumFrom, sumTo);
+  const expectedFibFastVal = expectedFib(fibFastN);
+
+  if (fibResult !== expectedFibVal) {
+    throw new Error(`fib(${fibN}) returned ${fibResult}, expected ${expectedFibVal}`);
+  }
+  if (sumResult !== expectedSumVal) {
+    throw new Error(`sum(${sumFrom}, ${sumTo}) returned ${sumResult}, expected ${expectedSumVal}`);
+  }
+  if (fibFastResult !== expectedFibFastVal) {
+    throw new Error(`fib(${fibFastN}) returned ${fibFastResult}, expected ${expectedFibFastVal}`);
+  }
+
+  console.log(`${ts()} fib(${fibN}):             ${fibResult} (expected ${expectedFibVal}) ✓`);
+  console.log(`${ts()} sum(${sumFrom}, ${sumTo}): ${sumResult} (expected ${expectedSumVal}) ✓`);
+  console.log(`${ts()} fib(${fibFastN}):             ${fibFastResult} (expected ${expectedFibFastVal}) ✓`);
+}
+
+// ===========================================================================
 // Main
 // ===========================================================================
 (async () => {
   console.log("threaded – integration test suite");
   console.log(`Node ${process.version}  PID ${process.pid}`);
 
-  await scenario_shared_int();
-  await scenario_shared_buffer();
-  await scenario_shared_string();
-  await scenario_semaphore();
-  await scenario_rwlock();
+  const scenarios = [
+    { name: "1. SharedInt", fn: scenario_shared_int },
+    { name: "2. SharedArrayBuffer", fn: scenario_shared_buffer },
+    { name: "3. SharedString", fn: scenario_shared_string },
+    { name: "4. Semaphore", fn: scenario_semaphore },
+    { name: "5. RWLock", fn: scenario_rwlock },
+    { name: "6. scriptc workers", fn: scenario_scriptc_workers },
+  ];
+
+  const results = [];
+
+  for (const { name, fn } of scenarios) {
+    testStart = Date.now();
+    await fn();
+    const duration = Date.now() - testStart;
+    console.log(`  ↳ [${name}] completed in ${duration}ms ✓`);
+    results.push({ name, duration });
+  }
 
   console.log(`\n${"═".repeat(56)}`);
-  console.log(`  All scenarios passed ✓   total ${ts().trim()}`);
+  console.log("  Per-Test Execution Times:");
+  for (const r of results) {
+    console.log(`  • ${r.name.padEnd(24)} : ${String(r.duration).padStart(5)}ms`);
+  }
   console.log("═".repeat(56));
 })().catch((err) => {
   console.error("\nTest failed:", err);
   process.exitCode = 1;
 });
+

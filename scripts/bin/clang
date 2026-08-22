@@ -1,0 +1,23 @@
+#!/bin/sh
+# Wrapper to force -fPIC for scriptc archive builds
+TARGET_CLANG=""
+for c in $(which -a clang 2>/dev/null); do
+    # Avoid infinite loop on self
+    if [ "$c" != "$0" ] && [ -x "$c" ]; then
+        TARGET_CLANG="$c"
+        break
+    fi
+done
+
+if [ -z "$TARGET_CLANG" ]; then
+    if [ -x "/usr/bin/clang" ]; then
+        TARGET_CLANG="/usr/bin/clang"
+    elif [ -x "/usr/local/bin/clang" ]; then
+        TARGET_CLANG="/usr/local/bin/clang"
+    else
+        echo "Error: clang not found in PATH" >&2
+        exit 1
+    fi
+fi
+
+exec "$TARGET_CLANG" -fPIC "$@"

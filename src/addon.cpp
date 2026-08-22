@@ -12,7 +12,9 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
 
     // Thread control
     exports.Set("spawn",     Napi::Function::New(env, spawn));
+    exports.Set("spawnTs",   Napi::Function::New(env, spawnTs));
     exports.Set("join",      Napi::Function::New(env, join));
+    exports.Set("threadResult", Napi::Function::New(env, threadResult));
     exports.Set("spawnTest", Napi::Function::New(env, spawnTest));
 
     // Shared data types (JS constructors)

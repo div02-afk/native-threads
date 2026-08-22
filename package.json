@@ -3,6 +3,14 @@
   "version": "1.0.0",
   "main": "index.js",
   "types": "index.d.ts",
+  "files": [
+    "index.js",
+    "index.mjs",
+    "index.d.ts",
+    "CMakeLists.txt",
+    "src/",
+    "scripts/bin/clang"
+  ],
   "exports": {
     ".": {
       "types": "./index.d.ts",
@@ -17,6 +25,7 @@
   ],
   "scripts": {
     "build": "cmake-js compile",
+    "install": "cmake-js compile",
     "clean": "cmake-js clean",
     "rebuild": "cmake-js rebuild",
     "test": "node test/multithread_scenarios.js",
@@ -38,12 +47,12 @@
   "license": "ISC",
   "description": "Node.js native multithreading addon with TypeScript worker compilation via scriptc",
   "dependencies": {
-    "node-addon-api": "^8.9.2"
+    "cmake-js": "^8.0.0",
+    "node-addon-api": "^8.9.2",
+    "scriptc": "^0.0.32"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "cmake-js": "^8.0.0",
-    "scriptc": "^0.0.32",
     "typescript": "^7.0.2"
   }
 }

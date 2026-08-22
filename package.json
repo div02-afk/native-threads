@@ -45,7 +45,7 @@
   ],
   "author": "",
   "license": "ISC",
-  "description": "Node.js native multithreading addon with TypeScript worker compilation via scriptc",
+  "description": "Node.js native multithreading addon with TypeScript job compilation via scriptc",
   "dependencies": {
     "cmake-js": "^8.0.0",
     "node-addon-api": "^8.9.2",

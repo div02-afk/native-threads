@@ -1,15 +1,20 @@
 #include <napi.h>
-#include "threads.h"       // ThreadHandle, spawn, join
+#include "threads.h"       // ThreadHandle, spawn, join, threadResult
+#include "jobs.h"          // loadJobs, unloadJobs, spawnJob, getJobNames, getJobInfo
 #include "shared_types.h"  // SharedXxxWrapper classes
 
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
     // Thread control
-    exports.Set("spawn",     Napi::Function::New(env, spawn));
-    exports.Set("spawnTs",   Napi::Function::New(env, spawnTs));
-    exports.Set("join",      Napi::Function::New(env, join));
-    exports.Set("threadResult", Napi::Function::New(env, threadResult));
-    exports.Set("getWorkerNames", Napi::Function::New(env, getWorkerNames));
-    exports.Set("getWorkerInfo", Napi::Function::New(env, getWorkerInfo));
+    exports.Set("spawn",         Napi::Function::New(env, spawn));
+    exports.Set("join",          Napi::Function::New(env, join));
+    exports.Set("threadResult",  Napi::Function::New(env, threadResult));
+
+    // Job control
+    exports.Set("loadJobs",      Napi::Function::New(env, loadJobs));
+    exports.Set("unloadJobs",    Napi::Function::New(env, unloadJobs));
+    exports.Set("spawnJob",      Napi::Function::New(env, spawnJob));
+    exports.Set("getJobNames",   Napi::Function::New(env, getJobNames));
+    exports.Set("getJobInfo",    Napi::Function::New(env, getJobInfo));
 
     // Shared data types (JS constructors)
     SharedIntWrapper::Init(env, exports);

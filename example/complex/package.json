@@ -2,9 +2,13 @@
   "name": "threaded-complex-example",
   "private": true,
   "version": "1.0.0",
+  "type": "module",
   "description": "Complex multi-threaded pipeline example using threaded native addon",
   "main": "index.js",
   "scripts": {
     "start": "node index.js"
+  },
+  "dependencies": {
+    "threaded": "file:../.."
   }
 }

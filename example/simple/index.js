@@ -1,46 +1,38 @@
-"use strict";
-
-const path = require("path");
-
-// Load threaded native addon
-let threaded;
-try {
-  threaded = require("../../index.js");
-} catch {
-  threaded = require("../../build/Release/threaded.node");
-}
-
-const {
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  jobs,
+  shared,
   spawn,
-  spawnTs,
   join,
   threadResult,
-  getWorkerNames,
-  getWorkerInfo,
-  SharedInt,
-  SharedMutex,
-} = threaded;
+} from "threaded";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 async function main() {
   console.log("==================================================");
   console.log("          threaded - Simple Example Demo          ");
   console.log("==================================================");
 
-  // 1. Worker Reflection
-  console.log("\n[1] Registered TypeScript Workers:");
-  const names = getWorkerNames();
-  const info = getWorkerInfo();
+  // Load / auto-compile simple jobs
+  jobs.load(path.join(__dirname, "workers.ts"));
+
+  // 1. Job Reflection
+  console.log("\n[1] Registered TypeScript Jobs:");
+  const names = jobs.names();
+  const info = jobs.info();
   for (const name of names) {
     console.log(`    - ${name} (arity: ${info[name] ? info[name].arity : "?"})`);
   }
 
-  // 2. Running Compiled TypeScript Workers in OS Threads
-  console.log("\n[2] Spawning Concurrent Worker Threads:");
-  const fibHandle = spawnTs("fib", 12);
-  const sumHandle = spawnTs("sum", 1, 100);
-  const multHandle = spawnTs("multiply", 7, 8);
+  // 2. Running Compiled TypeScript Jobs in Parallel Threads using unified spawn()
+  console.log("\n[2] Spawning Concurrent Job Threads (spawn):");
+  const fibHandle = spawn("fib", 12);
+  const sumHandle = spawn("sum", 1, 100);
+  const multHandle = spawn("multiply", 7, 8);
 
-  console.log("    Waiting for worker threads to complete...");
+  console.log("    Waiting for job threads to complete...");
   await join([fibHandle, sumHandle, multHandle]);
 
   console.log(`    ✔ fib(12)        = ${threadResult(fibHandle)}`);
@@ -49,8 +41,8 @@ async function main() {
 
   // 3. Shared Memory & Mutex
   console.log("\n[3] Spawning Threads Attached to Shared Memory & Mutex:");
-  const counter = new SharedInt(42);
-  const mutex = new SharedMutex();
+  const counter = new shared.Int(42);
+  const mutex = new shared.Mutex();
 
   const h1 = spawn(counter, mutex);
   const h2 = spawn(counter, mutex);

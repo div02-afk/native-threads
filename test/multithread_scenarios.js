@@ -1,14 +1,14 @@
 "use strict";
 
 const path = require("path");
-const addonPath = path.resolve(__dirname, "../build/Release/threaded.node");
 const {
+  loadJobs,
   spawn,
-  spawnTs,
+  spawnJob,
   join,
   threadResult,
-  getWorkerNames,
-  getWorkerInfo,
+  getJobNames,
+  getJobInfo,
   SharedInt,
   SharedArrayBuffer,
   SharedString,
@@ -17,7 +17,14 @@ const {
   Semaphore,
   RecursiveMutex,
   SpinLock,
-} = require(addonPath);
+  jobs,
+  sync,
+  shared,
+  threads,
+} = require("../index.js");
+
+// Ensure complex jobs are loaded for the test scenarios
+jobs.load(path.resolve(__dirname, "../example/complex/workers.ts"));
 
 // ============================================================================
 // Formatting & Benchmark Utilities
@@ -114,7 +121,7 @@ async function benchmark1_prime_counting() {
   for (let i = 0; i < numThreads; i++) {
     const from = i * chunkSize + 1;
     const to = (i + 1) * chunkSize;
-    const h = spawnTs("countPrimes", from, to);
+    const h = spawn("countPrimes", from, to);
     await join([h]);
     seqPrimes += threadResult(h);
   }
@@ -126,7 +133,7 @@ async function benchmark1_prime_counting() {
   for (let i = 0; i < numThreads; i++) {
     const from = i * chunkSize + 1;
     const to = (i + 1) * chunkSize;
-    handles.push(spawnTs("countPrimes", from, to));
+    handles.push(spawn("countPrimes", from, to));
   }
   await join(handles);
   let threadPrimes = 0;
@@ -150,7 +157,7 @@ async function benchmark2_fibonacci_grid() {
   const t0 = process.hrtime.bigint();
   const seqResults = [];
   for (let i = 0; i < taskCount; i++) {
-    const h = spawnTs("fib", fibN);
+    const h = spawn("fib", fibN);
     await join([h]);
     seqResults.push(threadResult(h));
   }
@@ -160,7 +167,7 @@ async function benchmark2_fibonacci_grid() {
   const t1 = process.hrtime.bigint();
   const handles = [];
   for (let i = 0; i < taskCount; i++) {
-    handles.push(spawnTs("fib", fibN));
+    handles.push(spawn("fib", fibN));
   }
   await join(handles);
   const threadResults = handles.map((h) => threadResult(h));
@@ -194,7 +201,7 @@ async function benchmark3_mandelbrot_grid() {
   for (let i = 0; i < numBands; i++) {
     const bandCiMin = ciMin + i * ciStep;
     const bandCiMax = bandCiMin + ciStep;
-    const h = spawnTs("mandelbrotRegion", crMin, crMax, bandCiMin, bandCiMax, width, bandHeight, maxIter);
+    const h = spawn("mandelbrotRegion", crMin, crMax, bandCiMin, bandCiMax, width, bandHeight, maxIter);
     await join([h]);
     seqIters += threadResult(h);
   }
@@ -206,7 +213,7 @@ async function benchmark3_mandelbrot_grid() {
   for (let i = 0; i < numBands; i++) {
     const bandCiMin = ciMin + i * ciStep;
     const bandCiMax = bandCiMin + ciStep;
-    handles.push(spawnTs("mandelbrotRegion", crMin, crMax, bandCiMin, bandCiMax, width, bandHeight, maxIter));
+    handles.push(spawn("mandelbrotRegion", crMin, crMax, bandCiMin, bandCiMax, width, bandHeight, maxIter));
   }
   await join(handles);
   let threadIters = 0;
@@ -233,7 +240,7 @@ async function benchmark4_monte_carlo_pi() {
   let seqSum = 0;
   for (let i = 0; i < numWorkers; i++) {
     const seed = (i + 1) * 65537;
-    const h = spawnTs("monteCarloPi", samplesPerWorker, seed);
+    const h = spawn("monteCarloPi", samplesPerWorker, seed);
     await join([h]);
     seqSum += threadResult(h);
   }
@@ -245,7 +252,7 @@ async function benchmark4_monte_carlo_pi() {
   const handles = [];
   for (let i = 0; i < numWorkers; i++) {
     const seed = (i + 1) * 65537;
-    handles.push(spawnTs("monteCarloPi", samplesPerWorker, seed));
+    handles.push(spawn("monteCarloPi", samplesPerWorker, seed));
   }
   await join(handles);
   let threadSum = 0;
@@ -269,7 +276,7 @@ async function benchmark_matrix_multiplication() {
   const t0 = process.hrtime.bigint();
   const seqResults = [];
   for (let i = 0; i < numTasks; i++) {
-    const h = spawnTs("matrixMultiplyTrace", size, (i + 1) * 17);
+    const h = spawn("matrixMultiplyTrace", size, (i + 1) * 17);
     await join([h]);
     seqResults.push(threadResult(h));
   }
@@ -279,7 +286,7 @@ async function benchmark_matrix_multiplication() {
   const t1 = process.hrtime.bigint();
   const handles = [];
   for (let i = 0; i < numTasks; i++) {
-    handles.push(spawnTs("matrixMultiplyTrace", size, (i + 1) * 17));
+    handles.push(spawn("matrixMultiplyTrace", size, (i + 1) * 17));
   }
   await join(handles);
   const threadResults = handles.map((h) => threadResult(h));
@@ -303,7 +310,7 @@ async function benchmark_nbody_simulation() {
   const t0 = process.hrtime.bigint();
   const seqResults = [];
   for (let i = 0; i < numSimulations; i++) {
-    const h = spawnTs("nBodySimulation", steps, numBodies, (i + 1) * 101);
+    const h = spawn("nBodySimulation", steps, numBodies, (i + 1) * 101);
     await join([h]);
     seqResults.push(threadResult(h));
   }
@@ -313,7 +320,7 @@ async function benchmark_nbody_simulation() {
   const t1 = process.hrtime.bigint();
   const handles = [];
   for (let i = 0; i < numSimulations; i++) {
-    handles.push(spawnTs("nBodySimulation", steps, numBodies, (i + 1) * 101));
+    handles.push(spawn("nBodySimulation", steps, numBodies, (i + 1) * 101));
   }
   await join(handles);
   const threadResults = handles.map((h) => threadResult(h));
@@ -336,7 +343,7 @@ async function benchmark_murmurhash3() {
   const t0 = process.hrtime.bigint();
   const seqHashes = [];
   for (let i = 0; i < numWorkers; i++) {
-    const h = spawnTs("murmurHash3Bench", iterationsPerWorker, (i + 1) * 997);
+    const h = spawn("murmurHash3Bench", iterationsPerWorker, (i + 1) * 997);
     await join([h]);
     seqHashes.push(threadResult(h));
   }
@@ -346,7 +353,7 @@ async function benchmark_murmurhash3() {
   const t1 = process.hrtime.bigint();
   const handles = [];
   for (let i = 0; i < numWorkers; i++) {
-    handles.push(spawnTs("murmurHash3Bench", iterationsPerWorker, (i + 1) * 997));
+    handles.push(spawn("murmurHash3Bench", iterationsPerWorker, (i + 1) * 997));
   }
   await join(handles);
   const threadHashes = handles.map((h) => threadResult(h));
@@ -370,7 +377,7 @@ async function benchmark_cellular_automata() {
   const t0 = process.hrtime.bigint();
   const seqCounts = [];
   for (let i = 0; i < rules.length; i++) {
-    const h = spawnTs("cellularAutomata1D", rules[i], width, steps, (i + 1) * 42);
+    const h = spawn("cellularAutomata1D", rules[i], width, steps, (i + 1) * 42);
     await join([h]);
     seqCounts.push(threadResult(h));
   }
@@ -380,7 +387,7 @@ async function benchmark_cellular_automata() {
   const t1 = process.hrtime.bigint();
   const handles = [];
   for (let i = 0; i < rules.length; i++) {
-    handles.push(spawnTs("cellularAutomata1D", rules[i], width, steps, (i + 1) * 42));
+    handles.push(spawn("cellularAutomata1D", rules[i], width, steps, (i + 1) * 42));
   }
   await join(handles);
   const threadCounts = handles.map((h) => threadResult(h));
@@ -404,7 +411,7 @@ async function benchmark_ts_object_initializations() {
   const t0 = process.hrtime.bigint();
   const seqScores = [];
   for (let i = 0; i < numWorkers; i++) {
-    const h = spawnTs("objectCreationBench", objectsPerWorker, (i + 1) * 73);
+    const h = spawn("objectCreationBench", objectsPerWorker, (i + 1) * 73);
     await join([h]);
     seqScores.push(threadResult(h));
   }
@@ -414,7 +421,7 @@ async function benchmark_ts_object_initializations() {
   const t1 = process.hrtime.bigint();
   const handles = [];
   for (let i = 0; i < numWorkers; i++) {
-    handles.push(spawnTs("objectCreationBench", objectsPerWorker, (i + 1) * 73));
+    handles.push(spawn("objectCreationBench", objectsPerWorker, (i + 1) * 73));
   }
   await join(handles);
   const threadScores = handles.map((h) => threadResult(h));
@@ -438,7 +445,7 @@ async function benchmark_particle_object_inits() {
   const t0 = process.hrtime.bigint();
   const seqEnergies = [];
   for (let i = 0; i < numSimulations; i++) {
-    const h = spawnTs("particleObjectInitBench", numParticles, steps, (i + 1) * 137);
+    const h = spawn("particleObjectInitBench", numParticles, steps, (i + 1) * 137);
     await join([h]);
     seqEnergies.push(threadResult(h));
   }
@@ -448,7 +455,7 @@ async function benchmark_particle_object_inits() {
   const t1 = process.hrtime.bigint();
   const handles = [];
   for (let i = 0; i < numSimulations; i++) {
-    handles.push(spawnTs("particleObjectInitBench", numParticles, steps, (i + 1) * 137));
+    handles.push(spawn("particleObjectInitBench", numParticles, steps, (i + 1) * 137));
   }
   await join(handles);
   const threadEnergies = handles.map((h) => threadResult(h));
@@ -508,19 +515,19 @@ async function benchmark5_mass_concurrency() {
     const mode = i % 4;
     if (mode === 0) {
       const n = (i % 15) + 10; // fib(10..24)
-      handles.push(spawnTs("fib", n));
+      handles.push(spawn("fib", n));
       const jsFib = (x) => (x < 2 ? x : jsFib(x - 1) + jsFib(x - 2));
       expectedResults.push(jsFib(n));
     } else if (mode === 1) {
       const from = i * 1000;
       const to = from + 1000;
-      handles.push(spawnTs("sum", from, to));
+      handles.push(spawn("sum", from, to));
       let s = 0;
       for (let j = from; j <= to; j++) s += j;
       expectedResults.push(s);
     } else if (mode === 2) {
       const n = (i + 1) * 19;
-      handles.push(spawnTs("collatzSteps", n));
+      handles.push(spawn("collatzSteps", n));
       let val = n, steps = 0;
       while (val > 1) {
         val = val % 2 === 0 ? val / 2 : 3 * val + 1;
@@ -531,7 +538,7 @@ async function benchmark5_mass_concurrency() {
       const base = (i % 7) + 2;
       const exp = (i % 10) + 10;
       const mod = 1000;
-      handles.push(spawnTs("powerMod", base, exp, mod));
+      handles.push(spawn("powerMod", base, exp, mod));
       let r = 1;
       for (let k = 0; k < exp; k++) r = (r * base) % mod;
       expectedResults.push(r);
@@ -565,14 +572,14 @@ async function benchmark6_shared_memory_stress_test() {
 
   // Launch 8 CPU-bound TS workers
   const tsHandles = [
-    spawnTs("countPrimes", 1, 800000),
-    spawnTs("countPrimes", 800001, 1500000),
-    spawnTs("mandelbrotRegion", -2.0, 1.0, -1.5, 0.0, 500, 250, 1000),
-    spawnTs("mandelbrotRegion", -2.0, 1.0, 0.0, 1.5, 500, 250, 1000),
-    spawnTs("monteCarloPi", 25000000, 12345),
-    spawnTs("monteCarloPi", 25000000, 67890),
-    spawnTs("fib", 38),
-    spawnTs("fib", 38),
+    spawn("countPrimes", 1, 800000),
+    spawn("countPrimes", 800001, 1500000),
+    spawn("mandelbrotRegion", -2.0, 1.0, -1.5, 0.0, 500, 250, 1000),
+    spawn("mandelbrotRegion", -2.0, 1.0, 0.0, 1.5, 500, 250, 1000),
+    spawn("monteCarloPi", 25000000, 12345),
+    spawn("monteCarloPi", 25000000, 67890),
+    spawn("fib", 38),
+    spawn("fib", 38),
   ];
 
   const t0 = process.hrtime.bigint();
@@ -758,18 +765,25 @@ async function scenario7_synchronization_primitives() {
 
 // --- Scenario 8: Robustness & Negative Edge Cases ---
 async function scenario8_negative_cases() {
-  const names = getWorkerNames();
-  assert(Array.isArray(names) && names.length >= 18, "getWorkerNames should return all registered workers");
-  assert(names.includes("fib") && names.includes("multiply"), "getWorkerNames missing expected functions");
+  const names = getJobNames();
+  assert(Array.isArray(names) && names.length >= 18, "getJobNames should return all registered jobs");
+  assert(names.includes("fib") && names.includes("multiply"), "getJobNames missing expected functions");
+  assert(jobs.names().length === names.length, "jobs.names() namespace match");
 
-  const info = getWorkerInfo();
-  assert(typeof info === "object" && info !== null, "getWorkerInfo should return an object");
-  assert(info.fib && info.fib.arity === 1, "getWorkerInfo fib arity check");
-  assert(info.multiply && info.multiply.arity === 2, "getWorkerInfo multiply arity check");
+  const info = getJobInfo();
+  assert(typeof info === "object" && info !== null, "getJobInfo should return an object");
+  assert(info.fib && info.fib.arity === 1, "getJobInfo fib arity check");
+  assert(info.multiply && info.multiply.arity === 2, "getJobInfo multiply arity check");
+  assert(jobs.info().fib.arity === 1, "jobs.info() namespace match");
 
-  assertThrows(() => spawnTs("unknownWorkerXYZ", 1), RangeError);
-  assertThrows(() => spawnTs("fib", 1, 2), TypeError);
-  assertThrows(() => spawnTs("fib", "invalid"), TypeError);
+  // Verify unified spawn vs spawnJob
+  assertThrows(() => spawn("unknownJobXYZ", 1), RangeError);
+  assertThrows(() => spawn("fib", 1, 2), TypeError);
+  assertThrows(() => spawn("fib", "invalid"), TypeError);
+  assertThrows(() => spawnJob("unknownJobXYZ", 1), RangeError);
+  assertThrows(() => spawnJob("fib", 1, 2), TypeError);
+  assertThrows(() => spawnJob("fib", "invalid"), TypeError);
+  assertThrows(() => jobs.spawn("unknownJobXYZ", 1), RangeError);
   await assertRejects(() => join("not-array"));
   await assertRejects(() => join([123, "not-handle"]));
   await join([]);

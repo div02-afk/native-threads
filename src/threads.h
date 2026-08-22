@@ -61,14 +61,6 @@ struct ThreadHandle {
 Napi::Value spawn(const Napi::CallbackInfo& info);
 
 /**
- * spawnTs(functionName: string, ...args: number[]) -> External<ThreadHandle>
- *
- * Spawns a new thread that initializes the scriptc worker runtime and invokes
- * one compiled TypeScript worker function by registry name.
- */
-Napi::Value spawnTs(const Napi::CallbackInfo& info);
-
-/**
  * threadResult(handle: External<ThreadHandle>) -> number | undefined
  *
  * Reads the numeric result captured by a completed spawnTs thread.
@@ -83,18 +75,3 @@ Napi::Value threadResult(const Napi::CallbackInfo& info);
  * when all joins complete.
  */
 Napi::Value join(const Napi::CallbackInfo& info);
-
-/**
- * getWorkerNames() -> string[]
- *
- * Returns a list of all registered worker function names.
- */
-Napi::Value getWorkerNames(const Napi::CallbackInfo& info);
-
-/**
- * getWorkerInfo() -> Record<string, { arity: number }>
- *
- * Returns metadata (such as arity) for all registered worker functions.
- */
-Napi::Value getWorkerInfo(const Napi::CallbackInfo& info);
-

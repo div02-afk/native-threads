@@ -1,7 +1,5 @@
 #include "threads.h"
 
-#include "worker_registry.h"
-
 #include <chrono>
 #include <iostream>
 #include <mutex>
@@ -110,72 +108,6 @@ Napi::Value spawn(const Napi::CallbackInfo& info) {
 }
 
 // ===========================================================================
-// spawnTs
-// JS: spawnTs(functionName: string, ...args: number[]) -> External<ThreadHandle>
-// ===========================================================================
-Napi::Value spawnTs(const Napi::CallbackInfo& info) {
-    Napi::Env env = info.Env();
-
-    if (info.Length() < 1 || !info[0].IsString()) {
-        Napi::TypeError::New(env, "spawnTs(functionName: string, ...args: number[])")
-            .ThrowAsJavaScriptException();
-        return env.Undefined();
-    }
-
-    std::string name = info[0].As<Napi::String>().Utf8Value();
-    const auto& registry = getWorkerRegistry();
-    auto it = registry.find(name);
-    if (it == registry.end()) {
-        Napi::RangeError::New(env, "spawnTs(): unknown worker function '" + name + "'")
-            .ThrowAsJavaScriptException();
-        return env.Undefined();
-    }
-
-    const WorkerEntry& worker = it->second;
-    if (info.Length() - 1 != worker.arity) {
-        Napi::TypeError::New(
-            env,
-            "spawnTs(): worker '" + name + "' expects " + std::to_string(worker.arity) +
-                " numeric argument(s)")
-            .ThrowAsJavaScriptException();
-        return env.Undefined();
-    }
-
-    std::vector<double> args;
-    args.reserve(worker.arity);
-    for (size_t i = 0; i < worker.arity; ++i) {
-        Napi::Value arg = info[i + 1];
-        if (!arg.IsNumber()) {
-            Napi::TypeError::New(env, "spawnTs(): all worker arguments must be numbers")
-                .ThrowAsJavaScriptException();
-            return env.Undefined();
-        }
-        args.push_back(arg.As<Napi::Number>().DoubleValue());
-    }
-
-    auto* handle = new ThreadHandle();
-    auto result_state = handle->result_state;
-    handle->t = std::thread([result_state, args = std::move(args), call = worker.call]() {
-        try {
-            double result = call(args);
-            std::lock_guard<std::mutex> lock(result_state->mutex);
-            result_state->result = result;
-            result_state->has_result = true;
-        } catch (const std::exception& e) {
-            std::lock_guard<std::mutex> lock(result_state->mutex);
-            result_state->error = e.what();
-        } catch (...) {
-            std::lock_guard<std::mutex> lock(result_state->mutex);
-            result_state->error = "spawnTs(): worker failed with an unknown native exception";
-        }
-    });
-
-    return Napi::External<ThreadHandle>::New(
-        env, handle,
-        [](Napi::Env, ThreadHandle* h) { delete h; });
-}
-
-// ===========================================================================
 // threadResult
 // JS: threadResult(handle: External<ThreadHandle>) -> number | undefined
 // ===========================================================================
@@ -238,35 +170,3 @@ Napi::Value join(const Napi::CallbackInfo& info) {
     worker->Queue();
     return deferred.Promise();
 }
-
-// ===========================================================================
-// getWorkerNames
-// JS: getWorkerNames() -> string[]
-// ===========================================================================
-Napi::Value getWorkerNames(const Napi::CallbackInfo& info) {
-    Napi::Env env = info.Env();
-    const auto& registry = getWorkerRegistry();
-    Napi::Array result = Napi::Array::New(env, registry.size());
-    uint32_t index = 0;
-    for (const auto& pair : registry) {
-        result.Set(index++, Napi::String::New(env, pair.first));
-    }
-    return result;
-}
-
-// ===========================================================================
-// getWorkerInfo
-// JS: getWorkerInfo() -> Record<string, { arity: number }>
-// ===========================================================================
-Napi::Value getWorkerInfo(const Napi::CallbackInfo& info) {
-    Napi::Env env = info.Env();
-    const auto& registry = getWorkerRegistry();
-    Napi::Object result = Napi::Object::New(env);
-    for (const auto& pair : registry) {
-        Napi::Object entry = Napi::Object::New(env);
-        entry.Set("arity", Napi::Number::New(env, pair.second.arity));
-        result.Set(pair.first, entry);
-    }
-    return result;
-}
-

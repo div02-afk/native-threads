@@ -1,7 +1,7 @@
 import type { Buffer } from "node:buffer";
 
 /**
- * Threaded: High-performance Node.js Native Multithreading Addon with Scriptc Worker Integration
+ * Threaded: High-performance Node.js Native Multithreading Addon with JIT Job Compilation
  */
 
 export type ThreadHandle = {
@@ -10,9 +10,51 @@ export type ThreadHandle = {
 
 export type SharedData = SharedInt | SharedArrayBuffer | SharedString;
 
-export interface WorkerMetadata {
+export interface JobMetadata {
   arity: number;
 }
+
+export interface LoadJobsOptions {
+  /**
+   * Directory where compiled artifacts (.dll/.so/.dylib, manifest, cache) will be stored.
+   * Default: '.threaded' in job source directory or cwd.
+   */
+  outputDir?: string;
+
+  /**
+   * Force recompilation even if source files have not changed.
+   * Default: false.
+   */
+  force?: boolean;
+
+  /**
+   * Verbose logging for build steps.
+   * Default: false.
+   */
+  verbose?: boolean;
+
+  /**
+   * Custom path to shared library binary (for object manifest usage).
+   */
+  libraryPath?: string;
+}
+
+export interface JobManifest {
+  library: string;
+  init_symbol?: string;
+  hash?: string;
+  exports: Array<{
+    name: string;
+    symbol: string;
+    arity: number;
+    params?: string[];
+    returns?: string;
+  }>;
+}
+
+// ============================================================================
+// Shared Data Types
+// ============================================================================
 
 export class SharedInt {
   constructor(initialValue?: number);
@@ -33,6 +75,10 @@ export class SharedString {
   get(): string;
   set(value: string): void;
 }
+
+// ============================================================================
+// Synchronization Primitives
+// ============================================================================
 
 export class SharedMutex {
   constructor();
@@ -73,15 +119,22 @@ export class SpinLock {
   unlock(): void;
 }
 
+// ============================================================================
+// Core Thread & Job APIs
+// ============================================================================
+
 /**
- * Spawns a native OS thread optionally attached to shared memory and a mutex.
+ * Spawns a native OS thread.
+ * - When passed a job name string, runs the compiled TypeScript job function in parallel.
+ * - When passed shared data / mutex, spawns a thread attached to shared memory.
  */
+export function spawn(jobName: string, ...args: number[]): ThreadHandle;
 export function spawn(data?: SharedData, mutex?: SharedMutex): ThreadHandle;
 
 /**
- * Spawns a native OS thread running a compiled TypeScript worker function.
+ * Spawns a native OS thread running a compiled TypeScript job function.
  */
-export function spawnTs(workerName: string, ...args: number[]): ThreadHandle;
+export function spawnJob(jobName: string, ...args: number[]): ThreadHandle;
 
 /**
  * Asynchronously waits for the specified thread handles to finish execution.
@@ -89,16 +142,110 @@ export function spawnTs(workerName: string, ...args: number[]): ThreadHandle;
 export function join(handles: (ThreadHandle | null | undefined)[]): Promise<void>;
 
 /**
- * Retrieves the numeric return value of a completed spawnTs thread handle.
+ * Retrieves the numeric return value of a completed thread handle.
  */
 export function threadResult(handle: ThreadHandle): number | undefined;
 
 /**
- * Returns a list of all registered worker function names.
+ * Loads TypeScript job functions dynamically.
+ *
+ * - If a .ts file or directory path is passed, automatically checks for changes,
+ *   compiles into a shared library (.dll / .so) inside outputDir (.threaded), and loads it.
+ * - If a .json manifest path is passed, loads the referenced shared library.
+ * - If a .so / .dll / .dylib path is passed, loads the library with its companion manifest.
  */
-export function getWorkerNames(): string[];
+export function loadJobs(
+  jobPathOrManifest?: string | JobManifest,
+  options?: LoadJobsOptions
+): boolean;
 
 /**
- * Returns metadata dictionary (such as arity) for all registered worker functions.
+ * Unloads the currently active job shared library.
  */
-export function getWorkerInfo(): Record<string, WorkerMetadata>;
+export function unloadJobs(): void;
+
+/**
+ * Returns a list of all registered job function names.
+ */
+export function getJobNames(): string[];
+
+/**
+ * Returns metadata dictionary (such as arity) for all registered job functions.
+ */
+export function getJobInfo(): Record<string, JobMetadata>;
+
+/**
+ * Compiles a TypeScript job source into a shared library without loading.
+ */
+export function buildJobSharedLibrary(options?: LoadJobsOptions & { inputPath?: string }): {
+  libraryPath: string;
+  manifest: JobManifest;
+  cached: boolean;
+};
+
+// ============================================================================
+// Grouped Namespaces
+// ============================================================================
+
+export namespace jobs {
+  export const load: typeof loadJobs;
+  export const unload: typeof unloadJobs;
+  export const spawn: typeof spawnJob;
+  export const names: typeof getJobNames;
+  export const info: typeof getJobInfo;
+  export const build: typeof buildJobSharedLibrary;
+}
+
+export namespace sync {
+  export const SharedMutex: typeof import("./index.js").SharedMutex;
+  export const Mutex: typeof import("./index.js").SharedMutex;
+  export const RWLock: typeof import("./index.js").RWLock;
+  export const Semaphore: typeof import("./index.js").Semaphore;
+  export const RecursiveMutex: typeof import("./index.js").RecursiveMutex;
+  export const SpinLock: typeof import("./index.js").SpinLock;
+}
+
+export namespace shared {
+  export const SharedInt: typeof import("./index.js").SharedInt;
+  export const Int: typeof import("./index.js").SharedInt;
+  export const SharedArrayBuffer: typeof import("./index.js").SharedArrayBuffer;
+  export const Buffer: typeof import("./index.js").SharedArrayBuffer;
+  export const SharedString: typeof import("./index.js").SharedString;
+  export const String: typeof import("./index.js").SharedString;
+  export const SharedMutex: typeof import("./index.js").SharedMutex;
+  export const Mutex: typeof import("./index.js").SharedMutex;
+}
+
+export namespace threads {
+  export const spawn: typeof import("./index.js").spawn;
+  export const spawnJob: typeof import("./index.js").spawnJob;
+  export const join: typeof import("./index.js").join;
+  export const result: typeof import("./index.js").threadResult;
+  export const threadResult: typeof import("./index.js").threadResult;
+}
+
+declare const threaded: {
+  spawn: typeof spawn;
+  spawnJob: typeof spawnJob;
+  join: typeof join;
+  threadResult: typeof threadResult;
+  loadJobs: typeof loadJobs;
+  unloadJobs: typeof unloadJobs;
+  getJobNames: typeof getJobNames;
+  getJobInfo: typeof getJobInfo;
+  buildJobSharedLibrary: typeof buildJobSharedLibrary;
+  SharedInt: typeof SharedInt;
+  SharedArrayBuffer: typeof SharedArrayBuffer;
+  SharedString: typeof SharedString;
+  SharedMutex: typeof SharedMutex;
+  RWLock: typeof RWLock;
+  Semaphore: typeof Semaphore;
+  RecursiveMutex: typeof RecursiveMutex;
+  SpinLock: typeof SpinLock;
+  jobs: typeof jobs;
+  sync: typeof sync;
+  shared: typeof shared;
+  threads: typeof threads;
+};
+
+export default threaded;

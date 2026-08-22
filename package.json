@@ -3,11 +3,19 @@
   "version": "1.0.0",
   "main": "index.js",
   "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs",
+      "require": "./index.js",
+      "default": "./index.js"
+    }
+  },
+  "workspaces": [
+    "example/simple",
+    "example/complex"
+  ],
   "scripts": {
-    "generate:workers": "node src/generate_workers.js",
-    "generate:workers:simple": "node src/generate_workers.js --dir example/simple",
-    "generate:workers:complex": "node src/generate_workers.js --dir example/complex",
-    "build:workers": "node src/generate_workers.js && cmake -E env PATH=\"./scripts/bin:$PATH\" scriptc build --lib --profile .scriptc/scriptc.workers.json -o .scriptc/workers.lib.a",
     "build": "cmake-js compile",
     "clean": "cmake-js clean",
     "rebuild": "cmake-js rebuild",

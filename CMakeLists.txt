@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.15)
 
-project(threaded)
+project(native_threads)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 

@@ -1,12 +1,12 @@
-# threaded
+# native-threads
 
-`threaded` is a high-performance Node.js native multithreading addon built with N-API and CMake. It provides native OS thread management, lock-free and synchronized shared memory structures, concurrency synchronization primitives, and on-demand dynamic compilation/loading of TypeScript job tasks via `scriptc` and `dlopen` / `LoadLibrary`.
+`native-threads` is a high-performance Node.js native multithreading addon built with N-API and CMake. It provides native OS thread management, lock-free and synchronized shared memory structures, concurrency synchronization primitives, and on-demand dynamic compilation/loading of TypeScript job tasks via `scriptc` and `dlopen` / `LoadLibrary`.
 
 ## Features
 
-- **Decoupled Prebuilt Native Runtime**: `threaded.node` is compiled once as a standalone native addon with zero compile-time job dependencies.
+- **Decoupled Prebuilt Native Runtime**: `native_threads.node` is compiled once as a standalone native addon with zero compile-time job dependencies.
 - **Dynamic Job Loading (`dlopen` / `LoadLibrary`)**: Load and switch job bundles at runtime using `jobs.load()` / `loadJobs()`.
-- **Zero-Config On-Demand Auto-Build & Caching**: Pass your `.ts` job source directly to `jobs.load('./jobs.ts')`. Changes are automatically detected via content hashing, compiled into shared libraries (`.so` / `.dll` / `.dylib`), and cached in `.threaded/`.
+- **Zero-Config On-Demand Auto-Build & Caching**: Pass your `.ts` job source directly to `jobs.load('./jobs.ts')`. Changes are automatically detected via content hashing, compiled into shared libraries (`.so` / `.dll` / `.dylib`), and cached in `.native-threads/`.
 - **Unified `spawn` API**: Single intuitive `spawn("jobName", ...args)` function to run compiled jobs across native OS threads.
 - **Grouped Namespaces**: Modular namespaces (`jobs`, `sync`, `shared`, `threads`) for intuitive and structured imports.
 - **Shared Data Types**: Thread-safe structures for `shared.Int`, `shared.Buffer`, `shared.String`, and `shared.Mutex`.
@@ -36,10 +36,10 @@ export function countPrimes(start: number, end: number): number {
 ### 2. Load & Execute Jobs in Node.js (Modern ESM)
 
 ```javascript
-import { jobs, spawn, join, threadResult } from "threaded";
+import { jobs, spawn, join, threadResult } from "native-threads";
 import path from "node:path";
 
-// Auto-compiles on first run / if changes are detected, cached in .threaded/
+// Auto-compiles on first run / if changes are detected, cached in .native-threads/
 jobs.load(path.join(process.cwd(), "jobs.ts"));
 
 console.log("Registered jobs:", jobs.names());
@@ -61,7 +61,7 @@ run();
 ### 3. Shared Memory & Synchronization
 
 ```javascript
-import { shared, sync, spawn, join } from "threaded";
+import { shared, sync, spawn, join } from "native-threads";
 
 const counter = new shared.Int(100);
 const mutex = new shared.Mutex();
@@ -85,7 +85,7 @@ await join([h]);
 
 ```bash
 npm install
-npm run build      # Builds the standalone threaded.node addon
+npm run build      # Builds the standalone native_threads.node addon
 ```
 
 ### Running Tests & Examples

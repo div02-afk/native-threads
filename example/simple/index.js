@@ -6,13 +6,13 @@ import {
   spawn,
   join,
   threadResult,
-} from "threaded";
+} from "native-threads";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 async function main() {
   console.log("==================================================");
-  console.log("          threaded - Simple Example Demo          ");
+  console.log("       native-threads - Simple Example Demo       ");
   console.log("==================================================");
 
   // Load / auto-compile simple jobs

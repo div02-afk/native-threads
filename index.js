@@ -5,13 +5,13 @@ const path = require("path");
 
 let addon;
 try {
-  addon = require("./build/Release/threaded.node");
+  addon = require("./build/Release/native_threads.node");
 } catch (e) {
   try {
-    addon = require("./build/Debug/threaded.node");
+    addon = require("./build/Debug/native_threads.node");
   } catch {
     throw new Error(
-      `Failed to load threaded.node native addon. Please ensure the addon is built: ${e.message}`
+      `Failed to load native_threads.node native addon. Please ensure the addon is built: ${e.message}`
     );
   }
 }
@@ -22,11 +22,11 @@ let isJobsLoaded = false;
 
 function findDefaultJobSource() {
   const candidates = [
-    path.join(process.cwd(), ".threaded", "jobs.manifest.json"),
+    path.join(process.cwd(), ".native-threads", "jobs.manifest.json"),
     path.join(process.cwd(), "jobs.ts"),
     path.join(process.cwd(), "workers.ts"),
     path.join(process.cwd(), "src", "jobs.ts"),
-    path.join(__dirname, ".threaded", "jobs.manifest.json"),
+    path.join(__dirname, ".native-threads", "jobs.manifest.json"),
     path.join(__dirname, "example", "complex", "workers.ts"),
     path.join(__dirname, "example", "simple", "workers.ts"),
   ];
@@ -45,7 +45,7 @@ function loadJobs(jobPathOrManifest, options = {}) {
     target = findDefaultJobSource();
     if (!target) {
       throw new Error(
-        "loadJobs(): No job source specified and default jobs.ts / .threaded/jobs.manifest.json not found"
+        "loadJobs(): No job source specified and default jobs.ts / .native-threads/jobs.manifest.json not found"
       );
     }
   }
@@ -104,8 +104,8 @@ function loadJobs(jobPathOrManifest, options = {}) {
     return true;
   }
 
-  // Case 4: Target is a TypeScript file or directory -> Auto-build into .threaded and load
-  const outputDir = options.outputDir || path.join(path.dirname(resolved), ".threaded");
+  // Case 4: Target is a TypeScript file or directory -> Auto-build into .native-threads and load
+  const outputDir = options.outputDir || path.join(path.dirname(resolved), ".native-threads");
   const { libraryPath, manifest } = buildJobSharedLibrary({
     inputPath: resolved,
     outputDir,

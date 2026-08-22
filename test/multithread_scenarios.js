@@ -92,8 +92,8 @@ async function runScenario(title, fn) {
 function logSpeedup(testName, seqMs, threadMs, extraInfo = "") {
   const speedup = (seqMs / Math.max(threadMs, 1)).toFixed(2);
   const color = Number(speedup) >= 2.0 ? "\x1b[32m" : "\x1b[33m";
-  console.log(`    Sequential (Non-Threaded): \x1b[1m${(seqMs / 1000).toFixed(3)}s\x1b[0m`);
-  console.log(`    Parallel (Multi-Threaded): \x1b[1m${(threadMs / 1000).toFixed(3)}s\x1b[0m`);
+  console.log(`    Sequential (Non-Native-Threads): \x1b[1m${(seqMs / 1000).toFixed(3)}s\x1b[0m`);
+  console.log(`    Parallel (Native-Threads): \x1b[1m${(threadMs / 1000).toFixed(3)}s\x1b[0m`);
   console.log(`    Speedup Factor:            ${color}\x1b[1m${speedup}x faster\x1b[0m ${extraInfo}`);
   benchmarkSummaries.push({
     testName,
@@ -104,7 +104,7 @@ function logSpeedup(testName, seqMs, threadMs, extraInfo = "") {
 }
 
 // ============================================================================
-// Benchmarks: Non-Threaded vs Threaded Performance Comparison
+// Benchmarks: Non-Native-Threads vs Native-Threads Performance Comparison
 // ============================================================================
 
 // --- Benchmark 1: Prime Range Counting (Trial Division up to 1,500,000) ---
@@ -799,7 +799,7 @@ async function scenario8_negative_cases() {
 // ============================================================================
 (async () => {
   console.log(`\n===============================================================================`);
-  console.log(`      THREADED MULTI-THREADING BENCHMARK & TEST SUITE (1-2s Bounds)           `);
+  console.log(`   NATIVE-THREADS MULTI-THREADING BENCHMARK & TEST SUITE (1-2s Bounds)         `);
   console.log(`===============================================================================`);
 
   const suiteStart = process.hrtime.bigint();
@@ -830,7 +830,7 @@ async function scenario8_negative_cases() {
   console.log(`\n===============================================================================`);
   console.log(`                     MULTI-THREADING SPEEDUP SUMMARY                           `);
   console.log(`===============================================================================`);
-  console.log(`| Benchmark                              | Sequential | Threaded  | Speedup  |`);
+  console.log(`| Benchmark                              | Sequential | Native-Threads | Speedup |`);
   console.log(`|----------------------------------------|------------|-----------|----------|`);
   for (const b of benchmarkSummaries) {
     const name = b.testName.padEnd(38, " ");

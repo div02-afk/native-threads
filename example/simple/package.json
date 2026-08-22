@@ -1,14 +1,14 @@
 {
-  "name": "threaded-simple-example",
+  "name": "native-threads-simple-example",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Simple quickstart example using threaded native addon",
+  "description": "Simple quickstart example using native-threads native addon",
   "main": "index.js",
   "scripts": {
     "start": "node index.js"
   },
   "dependencies": {
-    "threaded": "file:../.."
+    "native-threads": "file:../.."
   }
 }

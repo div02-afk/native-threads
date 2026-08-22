@@ -46,7 +46,7 @@ Napi::Value loadJobs(const Napi::CallbackInfo& info) {
         std::string name = obj.Get("name").As<Napi::String>().Utf8Value();
         std::string symbol = obj.Has("symbol") && obj.Get("symbol").IsString()
             ? obj.Get("symbol").As<Napi::String>().Utf8Value()
-            : ("threaded_jobs_" + name);
+            : ("native_threads_jobs_" + name);
         size_t arity = 0;
         if (obj.Has("arity") && obj.Get("arity").IsNumber()) {
             arity = obj.Get("arity").As<Napi::Number>().Uint32Value();

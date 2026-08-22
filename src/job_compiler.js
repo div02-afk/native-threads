@@ -5,9 +5,9 @@ const path = require("path");
 const crypto = require("crypto");
 const { execFileSync, execSync } = require("child_process");
 
-const ABI_PREFIX = "threaded_jobs_";
-const INIT_SYMBOL = "threaded_jobs_init";
-const SINK_REGISTER_SYMBOL = "threaded_jobs_set_panic_sink";
+const ABI_PREFIX = "native_threads_jobs_";
+const INIT_SYMBOL = "native_threads_jobs_init";
+const SINK_REGISTER_SYMBOL = "native_threads_jobs_set_panic_sink";
 
 function stripComments(code) {
   return code.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
@@ -140,7 +140,7 @@ function computeSourceHash(files) {
 function generateScriptcJson(jobs, entryRelativePath) {
   const profile = {
     profile_format: 1,
-    name: "threaded-jobs",
+    name: "native-threads-jobs",
     entry: entryRelativePath.replace(/\\/g, "/"),
     emission: "c",
     abi: {
@@ -189,7 +189,7 @@ function getSharedLibExtension() {
 function buildJobSharedLibrary(options = {}) {
   const {
     inputPath = path.join(process.cwd(), "jobs.ts"),
-    outputDir = path.join(process.cwd(), ".threaded"),
+    outputDir = path.join(process.cwd(), ".native-threads"),
     force = false,
     verbose = false,
   } = options;
@@ -210,7 +210,7 @@ function buildJobSharedLibrary(options = {}) {
     const cachedHash = fs.readFileSync(hashFilePath, "utf-8").trim();
     if (cachedHash === currentHash) {
       if (verbose) {
-        console.log(`[threaded] Using cached job library: ${libraryPath}`);
+        console.log(`[native-threads] Using cached job library: ${libraryPath}`);
       }
       const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
       return { libraryPath, manifest, cached: true };
@@ -218,7 +218,7 @@ function buildJobSharedLibrary(options = {}) {
   }
 
   if (verbose) {
-    console.log(`[threaded] Building job shared library from ${mainEntry}...`);
+    console.log(`[native-threads] Building job shared library from ${mainEntry}...`);
   }
 
   // Ensure output dir exists
@@ -300,7 +300,7 @@ function buildJobSharedLibrary(options = {}) {
   fs.writeFileSync(hashFilePath, currentHash, "utf-8");
 
   if (verbose) {
-    console.log(`[threaded] Successfully built ${libraryPath} (${allJobs.length} jobs registered)`);
+    console.log(`[native-threads] Successfully built ${libraryPath} (${allJobs.length} jobs registered)`);
   }
 
   return { libraryPath, manifest, cached: false };

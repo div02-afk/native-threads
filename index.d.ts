@@ -1,7 +1,7 @@
 /// <reference types="node" />
 
 /**
- * Threaded: High-performance Node.js Native Multithreading Addon with JIT Job Compilation
+ * native-threads: High-performance Node.js Native Multithreading Addon with JIT Job Compilation
  */
 
 export type ThreadHandle = {
@@ -17,7 +17,7 @@ export interface JobMetadata {
 export interface LoadJobsOptions {
   /**
    * Directory where compiled artifacts (.dll/.so/.dylib, manifest, cache) will be stored.
-   * Default: '.threaded' in job source directory or cwd.
+  * Default: '.native-threads' in job source directory or cwd.
    */
   outputDir?: string;
 
@@ -150,7 +150,7 @@ export function threadResult(handle: ThreadHandle): number | undefined;
  * Loads TypeScript job functions dynamically.
  *
  * - If a .ts file or directory path is passed, automatically checks for changes,
- *   compiles into a shared library (.dll / .so) inside outputDir (.threaded), and loads it.
+  *   compiles into a shared library (.dll / .so) inside outputDir (.native-threads), and loads it.
  * - If a .json manifest path is passed, loads the referenced shared library.
  * - If a .so / .dll / .dylib path is passed, loads the library with its companion manifest.
  */
@@ -197,34 +197,34 @@ export namespace jobs {
 }
 
 export namespace sync {
-  export const SharedMutex: typeof import("threaded").SharedMutex | (new () => SharedMutex);
+  export const SharedMutex: typeof import("native-threads").SharedMutex | (new () => SharedMutex);
   export const Mutex: typeof SharedMutex;
-  export const RWLock: new () => import("threaded").RWLock;
-  export const Semaphore: new (initialPermits?: number) => import("threaded").Semaphore;
-  export const RecursiveMutex: new () => import("threaded").RecursiveMutex;
-  export const SpinLock: new () => import("threaded").SpinLock;
+  export const RWLock: new () => import("native-threads").RWLock;
+  export const Semaphore: new (initialPermits?: number) => import("native-threads").Semaphore;
+  export const RecursiveMutex: new () => import("native-threads").RecursiveMutex;
+  export const SpinLock: new () => import("native-threads").SpinLock;
 }
 
 export namespace shared {
-  export const SharedInt: new (initialValue?: number) => import("threaded").SharedInt;
+  export const SharedInt: new (initialValue?: number) => import("native-threads").SharedInt;
   export const Int: typeof SharedInt;
-  export const SharedArrayBuffer: new (size: number) => import("threaded").SharedArrayBuffer;
+  export const SharedArrayBuffer: new (size: number) => import("native-threads").SharedArrayBuffer;
   export const Buffer: typeof SharedArrayBuffer;
-  export const SharedString: new (initialText?: string) => import("threaded").SharedString;
+  export const SharedString: new (initialText?: string) => import("native-threads").SharedString;
   export const String: typeof SharedString;
-  export const SharedMutex: new () => import("threaded").SharedMutex;
+  export const SharedMutex: new () => import("native-threads").SharedMutex;
   export const Mutex: typeof SharedMutex;
 }
 
 export namespace threads {
-  export const spawn: typeof import("threaded").spawn;
-  export const spawnJob: typeof import("threaded").spawnJob;
-  export const join: typeof import("threaded").join;
-  export const result: typeof import("threaded").threadResult;
-  export const threadResult: typeof import("threaded").threadResult;
+  export const spawn: typeof import("native-threads").spawn;
+  export const spawnJob: typeof import("native-threads").spawnJob;
+  export const join: typeof import("native-threads").join;
+  export const result: typeof import("native-threads").threadResult;
+  export const threadResult: typeof import("native-threads").threadResult;
 }
 
-declare const threaded: {
+declare const nativeThreads: {
   spawn: typeof spawn;
   spawnJob: typeof spawnJob;
   join: typeof join;
@@ -248,4 +248,4 @@ declare const threaded: {
   threads: typeof threads;
 };
 
-export default threaded;
+export default nativeThreads;

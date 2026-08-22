@@ -1,6 +1,6 @@
-# threaded Examples
+# native-threads Examples
 
-This directory contains standalone example consumer projects demonstrating how to use `threaded`.
+This directory contains standalone example consumer projects demonstrating how to use `native-threads`.
 
 ## Projects
 

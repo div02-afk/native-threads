@@ -1,5 +1,5 @@
 {
-  "name": "threaded-examples",
+  "name": "native-threads-examples",
   "private": true,
   "version": "1.0.0",
   "main": "index.js",

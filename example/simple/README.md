@@ -1,6 +1,6 @@
 # Simple Example
 
-A minimal quickstart project demonstrating how to use `threaded`.
+A minimal quickstart project demonstrating how to use `native-threads`.
 
 ## What it demonstrates
 

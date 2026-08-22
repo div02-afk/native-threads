@@ -7,7 +7,7 @@ import {
   spawn,
   join,
   threadResult,
-} from "threaded";
+} from "native-threads";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -57,7 +57,7 @@ async function demoSharedMemory() {
 
   // shared.Buffer
   const sab = new shared.Buffer(1024);
-  const msg = Buffer.from("Threaded Shared Memory High-Speed Payload 🚀");
+  const msg = Buffer.from("Native-Threads Shared Memory High-Speed Payload 🚀");
   sab.write(0, msg);
   const readBack = sab.read(0, msg.length);
   console.log(`    ✔ shared.Buffer payload: "${readBack.toString("utf8")}"`);
@@ -115,7 +115,7 @@ async function demoSynchronization() {
 
 async function main() {
   console.log("=================================================================");
-  console.log("             threaded - Complex Example Showcase                ");
+  console.log("          native-threads - Complex Example Showcase             ");
   console.log("=================================================================");
 
   // Load / auto-compile complex jobs using jobs.load()

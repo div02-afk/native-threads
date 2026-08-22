@@ -1,7 +1,7 @@
 "use strict";
 
 console.log("=================================================================");
-console.log("                      threaded Examples                          ");
+console.log("                   native-threads Examples                       ");
 console.log("=================================================================");
 console.log("\nAvailable example projects:\n");
 console.log("  1. Simple Example (Minimal Quickstart):");

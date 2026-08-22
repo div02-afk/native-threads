@@ -1,10 +1,11 @@
 {
-  "name": "threaded-example",
+  "name": "threaded-examples",
   "private": true,
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "test": "node test.js"
+    "example:simple": "node simple/index.js",
+    "example:complex": "node complex/index.js"
   }
 }

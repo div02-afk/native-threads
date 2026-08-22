@@ -2,22 +2,33 @@
   "name": "threaded",
   "version": "1.0.0",
   "main": "index.js",
+  "types": "index.d.ts",
   "scripts": {
-    "generate:workers": "node scripts/generate_workers.js",
-    "build:workers": "node scripts/generate_workers.js && cmake -E env PATH=\"./scripts/bin:$PATH\" scriptc build --lib --profile scriptc.workers.json -o .scriptc/workers.lib.a",
+    "generate:workers": "node src/generate_workers.js",
+    "generate:workers:simple": "node src/generate_workers.js --dir example/simple",
+    "generate:workers:complex": "node src/generate_workers.js --dir example/complex",
+    "build:workers": "node src/generate_workers.js && cmake -E env PATH=\"./scripts/bin:$PATH\" scriptc build --lib --profile .scriptc/scriptc.workers.json -o .scriptc/workers.lib.a",
     "build": "cmake-js compile",
     "clean": "cmake-js clean",
     "rebuild": "cmake-js rebuild",
-    "test": "node example/test.js && node test/multithread_scenarios.js",
-    "test:scenarios": "node test/multithread_scenarios.js"
+    "test": "node test/multithread_scenarios.js",
+    "example:simple": "node example/simple/index.js",
+    "example:complex": "node example/complex/index.js"
   },
   "engines": {
     "node": ">=24"
   },
-  "keywords": [],
+  "keywords": [
+    "threads",
+    "multithreading",
+    "n-api",
+    "scriptc",
+    "concurrency",
+    "shared-memory"
+  ],
   "author": "",
   "license": "ISC",
-  "description": "",
+  "description": "Node.js native multithreading addon with TypeScript worker compilation via scriptc",
   "dependencies": {
     "node-addon-api": "^8.9.2"
   },

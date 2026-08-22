@@ -16,7 +16,8 @@ endif()
 
 find_program(NODE_EXECUTABLE NAMES node node.exe REQUIRED)
 
-set(SCRIPTC_WORKER_PROFILE ${CMAKE_SOURCE_DIR}/scriptc.workers.json)
+set(WORKERS_INPUT_DIR "${CMAKE_SOURCE_DIR}/example/complex" CACHE PATH "Directory containing worker TypeScript definitions")
+set(SCRIPTC_WORKER_PROFILE ${CMAKE_SOURCE_DIR}/.scriptc/scriptc.workers.json)
 set(SCRIPTC_WORKER_ARCHIVE ${CMAKE_SOURCE_DIR}/.scriptc/workers.lib.a)
 set(GENERATED_WORKER_REGISTRY ${CMAKE_SOURCE_DIR}/src/worker_registry.generated.cpp)
 
@@ -28,10 +29,10 @@ endif()
 
 add_custom_command(
     OUTPUT ${SCRIPTC_WORKER_PROFILE} ${GENERATED_WORKER_REGISTRY}
-    COMMAND ${NODE_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/generate_workers.js
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_SOURCE_DIR}/src/generate_workers.js --dir ${WORKERS_INPUT_DIR} --out-profile ${SCRIPTC_WORKER_PROFILE} --out-cpp ${GENERATED_WORKER_REGISTRY}
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    DEPENDS ${CMAKE_SOURCE_DIR}/ts/workers.ts ${CMAKE_SOURCE_DIR}/scripts/generate_workers.js
-    COMMENT "Generating worker profile and C++ registry from ts/workers.ts"
+    DEPENDS ${WORKERS_INPUT_DIR}/workers.ts ${CMAKE_SOURCE_DIR}/src/generate_workers.js
+    COMMENT "Generating worker profile and C++ registry from ${WORKERS_INPUT_DIR}"
     VERBATIM
 )
 
@@ -41,7 +42,7 @@ add_custom_command(
     OUTPUT ${SCRIPTC_WORKER_ARCHIVE}
     COMMAND ${CMAKE_COMMAND} -E env "PATH=${CMAKE_SOURCE_DIR}/scripts/bin${ENV_PATH_SEP}$ENV{PATH}" ${SCRIPTC_EXECUTABLE} build --lib --profile ${SCRIPTC_WORKER_PROFILE} -o ${SCRIPTC_WORKER_ARCHIVE}
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    DEPENDS ${SCRIPTC_WORKER_PROFILE} ${CMAKE_SOURCE_DIR}/ts/workers.ts
+    DEPENDS ${SCRIPTC_WORKER_PROFILE} ${WORKERS_INPUT_DIR}/workers.ts
     COMMENT "Compiling TypeScript workers with scriptc (with clang wrapper)"
     VERBATIM
 )
@@ -73,7 +74,6 @@ execute_process(
 
 string(REPLACE "\"" "" NODE_ADDON_API_DIR ${NODE_ADDON_API_DIR})
 
-
 target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_JS_INC}
     ${NODE_ADDON_API_DIR}
@@ -97,4 +97,3 @@ target_compile_features(${PROJECT_NAME} PRIVATE
 if(MSVC)
     target_compile_options(${PROJECT_NAME} PRIVATE /std:c++17)
 endif()
-

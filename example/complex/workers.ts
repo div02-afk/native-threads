@@ -1,3 +1,8 @@
+/**
+ * Complex compute workers compiled by scriptc for native thread execution.
+ * Includes CPU-bound algorithms, fractals, physics, hashing, and simulations.
+ */
+
 export function fib(n: number): number {
   return n < 2 ? n : fib(n - 1) + fib(n - 2);
 }
@@ -239,4 +244,3 @@ export function particleObjectInitBench(numParticles: number, steps: number, see
 export function multiply(a: number, b: number): number {
   return a * b;
 }
-

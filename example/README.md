@@ -1,20 +1,20 @@
-# threaded example
+# threaded Examples
 
-This folder is a small consumer project for the native addon built in the repository root.
+This directory contains standalone example consumer projects demonstrating how to use `threaded`.
 
-## Features
+## Projects
 
-- Loads the addon from `../build/Release/threaded.node`.
-- Shows a small runtime demo in `index.js`.
-- Runs the integration checks from `test.js`.
+- **[`simple/`](simple/)**: Minimal quickstart covering basic thread spawning, atomic counters, and simple TypeScript workers (`fib`, `sum`, `multiply`).
+- **[`complex/`](complex/)**: Advanced pipeline featuring concurrent worker pools (primes, Mandelbrot, Monte Carlo Pi, N-Body physics), shared memory buffers/strings, and concurrency synchronization primitives (`RWLock`, `Semaphore`, `SpinLock`, `RecursiveMutex`).
 
-## Setup
+## Running Examples
 
-1. Build the addon from the repository root.
-2. Run the example from the repository root with `node example/index.js` or `node example/test.js`.
+From repository root:
 
-## Current limitations
+```bash
+# Run simple example
+npm run example:simple
 
-- This sample is intended for WSL/Linux with a working Node installation in that environment.
-- It depends on the native binary produced by the root build step.
-- The tests cover the current addon surface; there is no separate `spawnTest` helper anymore.
+# Run complex example
+npm run example:complex
+```

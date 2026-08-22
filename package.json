@@ -1,5 +1,5 @@
 {
-  "name": "threaded",
+  "name": "native-threads",
   "version": "1.0.0",
   "main": "index.js",
   "types": "index.d.ts",

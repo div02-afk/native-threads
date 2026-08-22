@@ -8,6 +8,9 @@
 #include <condition_variable>
 #include <string>
 #include <vector>
+#include <variant>
+#include <type_traits>
+
 
 // ---------------------------------------------------------------------------
 // Thread-safe C++ data structures
@@ -325,3 +328,23 @@ private:
 
     std::shared_ptr<SpinLock> inner_;
 };
+
+// ===========================================================================
+// Unified Shared Primitive Variant & Unwrapping
+// ===========================================================================
+
+using SharedPrimitive = std::variant<
+    double,
+    std::shared_ptr<SharedInt>,
+    std::shared_ptr<SharedArrayBuffer>,
+    std::shared_ptr<SharedString>,
+    std::shared_ptr<SharedMutex>,
+    std::shared_ptr<RWLock>,
+    std::shared_ptr<Semaphore>,
+    std::shared_ptr<RecursiveMutex>,
+    std::shared_ptr<SpinLock>
+>;
+
+bool unwrapSharedPrimitive(Napi::Value val, SharedPrimitive& out);
+bool isSharedPrimitive(Napi::Value val);
+

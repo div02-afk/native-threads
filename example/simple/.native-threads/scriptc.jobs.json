@@ -1,0 +1,43 @@
+{
+  "profile_format": 1,
+  "name": "native-threads-jobs",
+  "entry": "../workers.ts",
+  "emission": "c",
+  "abi": {
+    "prefix": "native_threads_jobs_",
+    "init_symbol": "native_threads_jobs_init",
+    "sink_register_symbol": "native_threads_jobs_set_panic_sink",
+    "collect_symbol": null,
+    "result_reset_symbol": null,
+    "localize_runtime": true,
+    "instance_per_thread": true
+  },
+  "exports": [
+    {
+      "export": "fib",
+      "symbol": "native_threads_jobs_fib",
+      "params": [
+        "f64"
+      ],
+      "returns": "f64"
+    },
+    {
+      "export": "sum",
+      "symbol": "native_threads_jobs_sum",
+      "params": [
+        "f64",
+        "f64"
+      ],
+      "returns": "f64"
+    },
+    {
+      "export": "multiply",
+      "symbol": "native_threads_jobs_multiply",
+      "params": [
+        "f64",
+        "f64"
+      ],
+      "returns": "f64"
+    }
+  ]
+}

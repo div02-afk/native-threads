@@ -4,7 +4,6 @@ const path = require("path");
 const {
   loadJobs,
   spawn,
-  spawnJob,
   join,
   threadResult,
   getJobNames,
@@ -493,7 +492,7 @@ async function benchmark_native_object_lifecycle_stress() {
   // Spawning parallel worker batches over pooled objects
   const threadBatches = [];
   for (let i = 0; i < 20; i++) {
-    const h = spawn(pool[i * 4], pool[i * 4 + 3]);
+    const h = spawn("fib", pool[i * 4]);
     threadBatches.push(h);
   }
   await join(threadBatches);
@@ -710,10 +709,12 @@ async function scenario6_shared_memory_types() {
   sstr.set("🚀 Unicode State Verification ⚡");
   assert(sstr.get() === "🚀 Unicode State Verification ⚡");
 
-  // Thread handle attachment
-  const mutex = new SharedMutex();
-  const handles = [spawn(counter, mutex), spawn(sab, mutex), spawn(sstr, mutex)];
+  // Job execution with shared data
+  counter.set(12);
+  const handles = [spawn("fib", counter), spawn("sum", counter, 20)];
   await join(handles);
+  assert(threadResult(handles[0]) === 144, "fib(counter=12) completed");
+  assert(threadResult(handles[1]) === 144, "sum(counter=12..20) completed");
 }
 
 // --- Scenario 7: Synchronization Primitives Suite ---
@@ -776,13 +777,15 @@ async function scenario8_negative_cases() {
   assert(info.multiply && info.multiply.arity === 2, "getJobInfo multiply arity check");
   assert(jobs.info().fib.arity === 1, "jobs.info() namespace match");
 
-  // Verify unified spawn vs spawnJob
+  // Verify spawn type checks and arity validation
+  assertThrows(() => spawn(123), TypeError);
+  assertThrows(() => spawn({ invalid: "type" }), TypeError);
+  assertThrows(() => spawn([() => {}]), TypeError);
   assertThrows(() => spawn("unknownJobXYZ", 1), RangeError);
   assertThrows(() => spawn("fib", 1, 2), TypeError);
   assertThrows(() => spawn("fib", "invalid"), TypeError);
-  assertThrows(() => spawnJob("unknownJobXYZ", 1), RangeError);
-  assertThrows(() => spawnJob("fib", 1, 2), TypeError);
-  assertThrows(() => spawnJob("fib", "invalid"), TypeError);
+  assertThrows(() => spawn("fib", {}), TypeError);
+  assertThrows(() => spawn("sum", 1, {}), TypeError);
   assertThrows(() => jobs.spawn("unknownJobXYZ", 1), RangeError);
   await assertRejects(() => join("not-array"));
   await assertRejects(() => join([123, "not-handle"]));
@@ -792,6 +795,32 @@ async function scenario8_negative_cases() {
   assertThrows(() => new Semaphore(-1), RangeError);
   const sem = new Semaphore(1);
   assertThrows(() => sem.release(0), RangeError);
+}
+
+// --- Scenario 9: Multi-Primitive & Array Spawn Inputs ---
+async function scenario9_multi_primitive_spawn_extensions() {
+  const counter = new SharedInt(10);
+
+  // 1. Array inputs to jobs
+  const hj1 = spawn("sum", [10, 20]);
+  const hj2 = spawn("multiply", [7, 8]);
+  const hj3 = spawn("fib", [15]);
+
+  // 2. Job spawn passing shared primitives as arguments
+  const hj4 = spawn("fib", counter);
+  const hj5 = spawn("sum", counter, 30);
+  const hj6 = spawn("multiply", [counter, 3]);
+
+  await join([hj1, hj2, hj3, hj4, hj5, hj6]);
+
+  assert(threadResult(hj1) === 165, `spawn("sum", [10, 20]) result mismatch: ${threadResult(hj1)}`);
+  assert(threadResult(hj2) === 56, `spawn("multiply", [7, 8]) result mismatch: ${threadResult(hj2)}`);
+  assert(threadResult(hj3) === 610, `spawn("fib", [15]) result mismatch: ${threadResult(hj3)}`);
+  assert(threadResult(hj4) === 55, `spawn("fib", counter=10) result mismatch: ${threadResult(hj4)}`);
+  assert(threadResult(hj5) === 420, `spawn("sum", 10..30) result mismatch: ${threadResult(hj5)}`);
+  assert(threadResult(hj6) === 30, `spawn("multiply", [10, 3]) result mismatch: ${threadResult(hj6)}`);
+
+  console.log(`    \x1b[32m✔ Multi-primitive variadic, array, and job input extensions verified!\x1b[0m`);
 }
 
 // ============================================================================
@@ -823,6 +852,7 @@ async function scenario8_negative_cases() {
   await runScenario("Scenario 6: Shared Memory Data Structures (Atomic, Buffer, String)", scenario6_shared_memory_types);
   await runScenario("Scenario 7: Synchronization Primitives (RWLock, Semaphore, SpinLock, RecursiveMutex)", scenario7_synchronization_primitives);
   await runScenario("Scenario 8: Robustness, Error Handling & Boundary Exceptions", scenario8_negative_cases);
+  await runScenario("Scenario 9: Multi-Primitive & Array Spawn Inputs", scenario9_multi_primitive_spawn_extensions);
 
   const totalSuiteMs = Number(process.hrtime.bigint() - suiteStart) / 1e6;
 

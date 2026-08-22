@@ -23,13 +23,12 @@ struct ThreadResultState {
 
 // ---------------------------------------------------------------------------
 // ThreadHandle
-// Owns a std::thread and the shared data / mutex associated with it.
+// Owns a std::thread and the shared primitives / inputs associated with it.
 // ---------------------------------------------------------------------------
 struct ThreadHandle {
-    std::thread               t;
-    SharedData                data;
-    std::shared_ptr<SharedMutex> mutex;
-    bool                      joined = false;
+    std::thread                        t;
+    std::vector<SharedPrimitive>       inputs;
+    bool                               joined = false;
     std::shared_ptr<ThreadResultState> result_state =
         std::make_shared<ThreadResultState>();
 
@@ -52,18 +51,9 @@ struct ThreadHandle {
 // ---------------------------------------------------------------------------
 
 /**
- * spawn(sharedData?: SharedData, mutex?: SharedMutex) -> External<ThreadHandle>
- *
- * Spawns a new thread, optionally attached to shared data and a mutex.
- * Returns a Napi::External wrapping a heap-allocated ThreadHandle.
- * The External's finaliser deletes the handle when GC'd.
- */
-Napi::Value spawn(const Napi::CallbackInfo& info);
-
-/**
  * threadResult(handle: External<ThreadHandle>) -> number | undefined
  *
- * Reads the numeric result captured by a completed spawnTs thread.
+ * Reads the numeric result captured by a completed spawn thread.
  */
 Napi::Value threadResult(const Napi::CallbackInfo& info);
 

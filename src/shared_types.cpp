@@ -447,3 +447,64 @@ void SpinLockWrapper::NapiUnlock(const Napi::CallbackInfo& info) {
 Napi::Value SpinLockWrapper::NapiTryLock(const Napi::CallbackInfo& info) {
     return Napi::Boolean::New(info.Env(), inner_->try_lock());
 }
+
+// ===========================================================================
+// unwrapSharedPrimitive & isSharedPrimitive
+// ===========================================================================
+
+bool unwrapSharedPrimitive(Napi::Value val, SharedPrimitive& out) {
+    if (val.IsNumber()) {
+        out = val.As<Napi::Number>().DoubleValue();
+        return true;
+    }
+    if (val.IsObject()) {
+        Napi::Object obj = val.As<Napi::Object>();
+        if (!SharedIntWrapper::constructor.IsEmpty() &&
+            obj.InstanceOf(SharedIntWrapper::constructor.Value())) {
+            out = SharedIntWrapper::Unwrap(obj)->inner();
+            return true;
+        }
+        if (!SharedArrayBufferWrapper::constructor.IsEmpty() &&
+            obj.InstanceOf(SharedArrayBufferWrapper::constructor.Value())) {
+            out = SharedArrayBufferWrapper::Unwrap(obj)->inner();
+            return true;
+        }
+        if (!SharedStringWrapper::constructor.IsEmpty() &&
+            obj.InstanceOf(SharedStringWrapper::constructor.Value())) {
+            out = SharedStringWrapper::Unwrap(obj)->inner();
+            return true;
+        }
+        if (!SharedMutexWrapper::constructor.IsEmpty() &&
+            obj.InstanceOf(SharedMutexWrapper::constructor.Value())) {
+            out = SharedMutexWrapper::Unwrap(obj)->inner();
+            return true;
+        }
+        if (!RWLockWrapper::constructor.IsEmpty() &&
+            obj.InstanceOf(RWLockWrapper::constructor.Value())) {
+            out = RWLockWrapper::Unwrap(obj)->inner();
+            return true;
+        }
+        if (!SemaphoreWrapper::constructor.IsEmpty() &&
+            obj.InstanceOf(SemaphoreWrapper::constructor.Value())) {
+            out = SemaphoreWrapper::Unwrap(obj)->inner();
+            return true;
+        }
+        if (!RecursiveMutexWrapper::constructor.IsEmpty() &&
+            obj.InstanceOf(RecursiveMutexWrapper::constructor.Value())) {
+            out = RecursiveMutexWrapper::Unwrap(obj)->inner();
+            return true;
+        }
+        if (!SpinLockWrapper::constructor.IsEmpty() &&
+            obj.InstanceOf(SpinLockWrapper::constructor.Value())) {
+            out = SpinLockWrapper::Unwrap(obj)->inner();
+            return true;
+        }
+    }
+    return false;
+}
+
+bool isSharedPrimitive(Napi::Value val) {
+    SharedPrimitive dummy;
+    return unwrapSharedPrimitive(val, dummy);
+}
+

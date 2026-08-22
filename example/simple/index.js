@@ -39,15 +39,16 @@ async function main() {
   console.log(`    ✔ sum(1..100)    = ${threadResult(sumHandle)}`);
   console.log(`    ✔ multiply(7, 8) = ${threadResult(multHandle)}`);
 
-  // 3. Shared Memory & Mutex
-  console.log("\n[3] Spawning Threads Attached to Shared Memory & Mutex:");
-  const counter = new shared.Int(42);
-  const mutex = new shared.Mutex();
+  // 3. Shared Memory & Worker Integration
+  console.log("\n[3] Spawning Jobs with Shared Memory Inputs:");
+  const counter = new shared.Int(10);
 
-  const h1 = spawn(counter, mutex);
-  const h2 = spawn(counter, mutex);
+  const h1 = spawn("sum", counter, 20);
+  const h2 = spawn("multiply", counter, 5);
   await join([h1, h2]);
 
+  console.log(`    ✔ sum(counter=10..20)    = ${threadResult(h1)}`);
+  console.log(`    ✔ multiply(counter=10, 5) = ${threadResult(h2)}`);
   counter.add(8);
   console.log(`    ✔ SharedInt final value: ${counter.get()}`);
 

@@ -149,8 +149,8 @@ function generateScriptcJson(jobs, entryRelativePath) {
       sink_register_symbol: SINK_REGISTER_SYMBOL,
       collect_symbol: null,
       result_reset_symbol: null,
-      localize_runtime: true,
-      instance_per_thread: true,
+      localize_runtime: process.platform !== "win32",
+      instance_per_thread: process.platform !== "win32",
     },
     exports: jobs.map((j) => ({
       export: j.name,
@@ -269,7 +269,14 @@ function buildJobSharedLibrary(options = {}) {
   // Link static archive into shared library
   let linkCmd = "";
   if (process.platform === "win32") {
-    linkCmd = `clang -shared -o "${libraryPath}" -Wl,--whole-archive "${archivePath}" -Wl,--no-whole-archive`;
+    const stubPath = path.join(resolvedOutputDir, "async_stub.c");
+    fs.writeFileSync(
+      stubPath,
+      "void* scr_promise_settled_ref(void* a, void* b, void* c, void* d) { return (void*)0; }\n" +
+      "void* scr_promise_settled_void(void) { return (void*)0; }\n",
+      "utf-8"
+    );
+    linkCmd = `clang -shared -o "${libraryPath}" -Wl,--whole-archive "${archivePath}" -Wl,--no-whole-archive "${stubPath}" -liphlpapi -lws2_32 -luserenv -lbcrypt -lm`;
   } else if (process.platform === "darwin") {
     linkCmd = `clang -dynamiclib -o "${libraryPath}" -Wl,-all_load "${archivePath}" -lm`;
   } else {

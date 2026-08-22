@@ -41,65 +41,7 @@ private:
     std::vector<ThreadHandle*> handles_;
 };
 
-// ===========================================================================
-// spawn
-// JS: spawn(data?: SharedInt|SharedArrayBuffer|SharedString,
-//           mutex?: SharedMutex) -> External<ThreadHandle>
-// ===========================================================================
-Napi::Value spawn(const Napi::CallbackInfo& info) {
-    Napi::Env env = info.Env();
 
-    // --- arg 0: shared data (optional / nullable) ---
-    SharedData data = std::monostate{};
-    if (info.Length() > 0 && !info[0].IsNull() && !info[0].IsUndefined()) {
-        if (!info[0].IsObject()) {
-            Napi::TypeError::New(env,
-                "spawn(): arg 0 must be SharedInt, SharedArrayBuffer, or SharedString")
-                .ThrowAsJavaScriptException();
-            return env.Undefined();
-        }
-        Napi::Object obj = info[0].As<Napi::Object>();
-        if (obj.InstanceOf(SharedIntWrapper::constructor.Value()))
-            data = SharedIntWrapper::Unwrap(obj)->inner();
-        else if (obj.InstanceOf(SharedArrayBufferWrapper::constructor.Value()))
-            data = SharedArrayBufferWrapper::Unwrap(obj)->inner();
-        else if (obj.InstanceOf(SharedStringWrapper::constructor.Value()))
-            data = SharedStringWrapper::Unwrap(obj)->inner();
-        else {
-            Napi::TypeError::New(env,
-                "spawn(): arg 0 must be SharedInt, SharedArrayBuffer, or SharedString")
-                .ThrowAsJavaScriptException();
-            return env.Undefined();
-        }
-    }
-
-    // --- arg 1: mutex (optional / nullable) ---
-    std::shared_ptr<SharedMutex> mutex = nullptr;
-    if (info.Length() > 1 && !info[1].IsNull() && !info[1].IsUndefined()) {
-        if (!info[1].IsObject() ||
-            !info[1].As<Napi::Object>().InstanceOf(SharedMutexWrapper::constructor.Value())) {
-            Napi::TypeError::New(env, "spawn(): arg 1 must be a SharedMutex")
-                .ThrowAsJavaScriptException();
-            return env.Undefined();
-        }
-        mutex = SharedMutexWrapper::Unwrap(info[1].As<Napi::Object>())->inner();
-    }
-
-    auto* handle  = new ThreadHandle();
-    handle->data  = std::move(data);
-    handle->mutex = std::move(mutex);
-
-    SharedData                   cap_data  = handle->data;
-    std::shared_ptr<SharedMutex> cap_mutex = handle->mutex;
-
-    handle->t = std::thread([cap_data, cap_mutex]() {
-        // TODO: dispatch real work based on cap_data variant
-    });
-
-    return Napi::External<ThreadHandle>::New(
-        env, handle,
-        [](Napi::Env, ThreadHandle* h) { delete h; });
-}
 
 // ===========================================================================
 // threadResult

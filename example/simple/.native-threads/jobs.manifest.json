@@ -1,0 +1,36 @@
+{
+  "library": "./jobs.so",
+  "init_symbol": "native_threads_jobs_init",
+  "hash": "ea36a619ff5bc47ec5959412cf0512a26498f35be8362f9567506919dbf2ffa9",
+  "exports": [
+    {
+      "name": "fib",
+      "symbol": "native_threads_jobs_fib",
+      "arity": 1,
+      "params": [
+        "f64"
+      ],
+      "returns": "f64"
+    },
+    {
+      "name": "sum",
+      "symbol": "native_threads_jobs_sum",
+      "arity": 2,
+      "params": [
+        "f64",
+        "f64"
+      ],
+      "returns": "f64"
+    },
+    {
+      "name": "multiply",
+      "symbol": "native_threads_jobs_multiply",
+      "arity": 2,
+      "params": [
+        "f64",
+        "f64"
+      ],
+      "returns": "f64"
+    }
+  ]
+}

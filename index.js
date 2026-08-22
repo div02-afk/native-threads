@@ -136,16 +136,15 @@ function ensureAutoLoaded() {
   }
 }
 
-function spawnJob(jobName, ...args) {
+function spawn(jobName, ...args) {
   ensureAutoLoaded();
-  return addon.spawnJob(jobName, ...args);
-}
-
-function spawn(target, ...args) {
-  if (typeof target === "string") {
-    return spawnJob(target, ...args);
+  if (typeof jobName !== "string") {
+    throw new TypeError("spawn(jobName: string, ...args): first argument must be a string job function name");
   }
-  return addon.spawn(target, ...args);
+  if (args.length === 1 && Array.isArray(args[0])) {
+    return addon.spawn(jobName, ...args[0]);
+  }
+  return addon.spawn(jobName, ...args);
 }
 
 function getJobNames() {
@@ -175,7 +174,7 @@ const SpinLock = addon.SpinLock;
 const jobs = {
   load: loadJobs,
   unload: unloadJobs,
-  spawn: spawnJob,
+  spawn,
   names: getJobNames,
   info: getJobInfo,
   build: buildJobSharedLibrary,
@@ -203,7 +202,6 @@ const shared = {
 
 const threads = {
   spawn,
-  spawnJob,
   join,
   result: threadResult,
   threadResult,
@@ -216,7 +214,6 @@ module.exports = {
   threadResult,
   loadJobs,
   unloadJobs,
-  spawnJob,
   getJobNames,
   getJobInfo,
   buildJobSharedLibrary,

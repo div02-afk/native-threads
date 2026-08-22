@@ -7,7 +7,6 @@ export const {
   threadResult,
   loadJobs,
   unloadJobs,
-  spawnJob,
   getJobNames,
   getJobInfo,
   buildJobSharedLibrary,

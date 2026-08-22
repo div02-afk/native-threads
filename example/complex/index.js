@@ -67,13 +67,13 @@ async function demoSharedMemory() {
   sharedStr.set("state_updated_by_controller");
   console.log(`    ✔ shared.String value: "${sharedStr.get()}"`);
 
-  // Spawning threads attached to shared memory instances
-  const mutex = new shared.Mutex();
-  const h1 = spawn(counter, mutex);
-  const h2 = spawn(sab, mutex);
-  const h3 = spawn(sharedStr, mutex);
-  await join([h1, h2, h3]);
-  console.log(`    ✔ Attached worker threads joined successfully`);
+  // Spawning jobs with shared memory instances
+  const fibCounter = new shared.Int(20);
+  const h1 = spawn("fib", fibCounter);
+  const h2 = spawn("sum", [counter, 200]);
+  await join([h1, h2]);
+  console.log(`    ✔ fib(fibCounter=${fibCounter.get()}) = ${threadResult(h1)}`);
+  console.log(`    ✔ sum(counter=${counter.get()}..200) = ${threadResult(h2)}`);
 }
 
 async function demoSynchronization() {

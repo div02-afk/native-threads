@@ -1,18 +1,17 @@
 #include <napi.h>
 #include "threads.h"       // ThreadHandle, spawn, join, threadResult
-#include "jobs.h"          // loadJobs, unloadJobs, spawnJob, getJobNames, getJobInfo
+#include "jobs.h"          // loadJobs, unloadJobs, spawn, getJobNames, getJobInfo
 #include "shared_types.h"  // SharedXxxWrapper classes
 
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
-    // Thread control
+    // Thread & Job execution
     exports.Set("spawn",         Napi::Function::New(env, spawn));
     exports.Set("join",          Napi::Function::New(env, join));
     exports.Set("threadResult",  Napi::Function::New(env, threadResult));
 
-    // Job control
+    // Job management
     exports.Set("loadJobs",      Napi::Function::New(env, loadJobs));
     exports.Set("unloadJobs",    Napi::Function::New(env, unloadJobs));
-    exports.Set("spawnJob",      Napi::Function::New(env, spawnJob));
     exports.Set("getJobNames",   Napi::Function::New(env, getJobNames));
     exports.Set("getJobInfo",    Napi::Function::New(env, getJobInfo));
 

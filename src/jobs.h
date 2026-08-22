@@ -17,11 +17,11 @@ Napi::Value loadJobs(const Napi::CallbackInfo& info);
 Napi::Value unloadJobs(const Napi::CallbackInfo& info);
 
 /**
- * spawnJob(functionName: string, ...args: number[]) -> External<ThreadHandle>
+ * spawn(functionName: string, ...args: (number | SharedPrimitive)[]) -> External<ThreadHandle>
  *
- * Spawns a new thread that invokes one dynamically loaded TypeScript job function.
+ * Spawns a new native OS thread that invokes one dynamically loaded TypeScript job function.
  */
-Napi::Value spawnJob(const Napi::CallbackInfo& info);
+Napi::Value spawn(const Napi::CallbackInfo& info);
 
 /**
  * getJobNames() -> string[]

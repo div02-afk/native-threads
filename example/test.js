@@ -11,6 +11,8 @@ const {
   SharedMutex,
   RWLock,
   Semaphore,
+  RecursiveMutex,
+  SpinLock,
 } = require("../build/Release/threaded.node");
 
 function assert(condition, message) {
@@ -51,7 +53,7 @@ async function scenario_primitives() {
   assert(semaphore.tryAcquire() === true, "Semaphore first acquire failed");
   assert(semaphore.tryAcquire() === false, "Semaphore should be empty");
   semaphore.release();
-  assert(semaphore.current_count() === 1, "Semaphore release/current_count failed");
+  assert(semaphore.count === 1, "Semaphore release/count failed");
 
   const rw = new RWLock();
   assert(rw.tryReadLock() === true, "RWLock read lock failed");
@@ -60,6 +62,16 @@ async function scenario_primitives() {
   rw.readUnlock();
   assert(rw.tryWriteLock() === true, "RWLock write lock failed");
   rw.writeUnlock();
+
+  const rec = new RecursiveMutex();
+  assert(rec.tryLock() === true, "RecursiveMutex lock 1 failed");
+  assert(rec.tryLock() === true, "RecursiveMutex re-entrant lock 2 failed");
+  rec.unlock();
+  rec.unlock();
+
+  const spin = new SpinLock();
+  assert(spin.tryLock() === true, "SpinLock tryLock failed");
+  spin.unlock();
 }
 
 async function scenario_spawnTs() {

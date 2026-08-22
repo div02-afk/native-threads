@@ -7,7 +7,8 @@
     "build": "cmake-js compile",
     "clean": "cmake-js clean",
     "rebuild": "cmake-js rebuild",
-    "test": "node example/test.js"
+    "test": "node example/test.js && node test/multithread_scenarios.js",
+    "test:scenarios": "node test/multithread_scenarios.js"
   },
   "engines": {
     "node": ">=24"

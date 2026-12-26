@@ -83,6 +83,8 @@ export interface JobManifest {
   callback_register_symbol?: string;
   /** Symbol that lets jobs create views of shared buffers. Present likewise. */
   map_view_symbol?: string;
+  /** Version of `scriptc` that compiled the library. */
+  scriptc?: string;
   /** Source content hash associated with the compilation artifact. */
   hash?: string;
   /** Exported job function signatures and metadata. */
@@ -168,13 +170,14 @@ export class SharedArrayBuffer {
   /**
    * Views of the buffer's own memory, without copying: the fastest access there is.
    * Writes by other threads show up in them, but nothing is synchronized. Use a lock,
-   * or give threads separate parts of the buffer. Views of 4-byte elements leave out
-   * any bytes after the last whole one.
+   * or give threads separate parts of the buffer. Bytes after the last whole
+   * element are left out.
    */
   bytes(): Uint8Array;
   int32(): Int32Array;
   uint32(): Uint32Array;
   float32(): Float32Array;
+  float64(): Float64Array;
 
   /**
    * Element access, atomic and without locking. `getInt32` and `getFloat64` use the

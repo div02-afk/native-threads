@@ -63,7 +63,7 @@ Returns metadata by job name: `{ fib: { arity: 1 }, gcd: { arity: 2 } }`.
 
 ## `buildJobSharedLibrary(options?)`
 
-Compiles jobs without loading them, for example as a deployment step.
+Compiles jobs without loading them.
 
 ```typescript
 function buildJobSharedLibrary(options?: {
@@ -74,4 +74,18 @@ function buildJobSharedLibrary(options?: {
 }): { libraryPath: string; manifest: JobManifest; cached: boolean };
 ```
 
-Ship the output directory and load its `jobs.manifest.json`; clang is not needed on the target machine, which must have the same operating system and CPU architecture.
+`cached` is `true` if an existing build was up to date.
+
+## Deploying
+
+Production machines need neither `scriptc` nor its tools if the jobs are compiled beforehand, on the same operating system and CPU architecture:
+
+1. Compile in a build step, while development dependencies are installed:
+
+   ```bash
+   node -e 'require("native-threads").jobs.build({ inputPath: "src/jobs.ts", outputDir: "src/.native-threads" })'
+   ```
+
+2. Deploy the output directory together with the sources, without development dependencies.
+
+`jobs.load("./src/jobs.ts")` then uses that build, and throws if the sources have changed since. To leave out the sources, load `src/.native-threads/jobs.manifest.json` instead.

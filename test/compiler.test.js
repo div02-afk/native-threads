@@ -2,6 +2,7 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const Module = require("node:module");
 const path = require("node:path");
 const { describe, test } = require("node:test");
 const nt = require("..");
@@ -102,6 +103,13 @@ describe("building and loading", () => {
     assert.equal(await run("init"), 2);
   });
 
+  test("compiles in a deeply nested folder", async (t) => {
+    const nested = path.join(...Array(5).fill("a-rather-long-folder"));
+    const dir = tempProject(t, { [path.join(nested, "jobs.ts")]: "export function deep(): number { return 3; }" });
+    nt.loadJobs(path.join(dir, nested));
+    assert.equal(await run("deep"), 3);
+  });
+
   test("reports duplicate, missing and uncompilable jobs", (t) => {
     const same = "export function same(): number { return 1; }";
     assert.throws(() => nt.loadJobs(tempProject(t, { "a.ts": same, "b.ts": same })), /exported more than once/);
@@ -112,6 +120,45 @@ describe("building and loading", () => {
     const broken = tempProject(t, { "jobs.ts": "export function f(): number { return missing; }" });
     assert.throws(() => nt.loadJobs(broken), /missing/);
     assert.deepEqual(fs.readdirSync(path.join(broken, ".native-threads")), []);
+  });
+});
+
+describe("scriptc as a separate install", () => {
+  const code = "export function one(): number { return 1; }";
+
+  /** Makes scriptc impossible to find until the test ends. */
+  function hideScriptc(t) {
+    const resolve = Module._resolveFilename;
+    t.mock.method(Module, "_resolveFilename", function (request, ...rest) {
+      if (request.startsWith("scriptc/")) throw new Error("not installed");
+      return resolve.call(this, request, ...rest);
+    });
+  }
+
+  test("is not needed for jobs that are already compiled", async (t) => {
+    const dir = tempProject(t, { "jobs.ts": code });
+    nt.loadJobs(dir);
+    hideScriptc(t);
+    nt.loadJobs(dir);
+    assert.equal(await run("one"), 1);
+
+    fs.appendFileSync(path.join(dir, "jobs.ts"), "\n");
+    assert.throws(() => nt.loadJobs(dir), /jobs changed since .*npm install --save-dev scriptc@/);
+  });
+
+  test("is asked for when there is something to compile", (t) => {
+    hideScriptc(t);
+    const dir = tempProject(t, { "jobs.ts": code });
+    assert.throws(() => nt.loadJobs(dir), /not been compiled yet.*npm install --save-dev scriptc@/);
+    assert.equal(fs.existsSync(path.join(dir, ".native-threads")), false);
+  });
+
+  test("is taken from the project first, and must be a supported version", (t) => {
+    const dir = tempProject(t, {
+      "jobs.ts": code,
+      "node_modules/scriptc/package.json": JSON.stringify({ version: "0.7.1", bin: { scriptc: "cli.js" } }),
+    });
+    assert.throws(() => nt.loadJobs(dir), /scriptc 0\.7\.1 is not supported/);
   });
 });
 

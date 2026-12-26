@@ -2,7 +2,11 @@
 
 // Compiles exported TypeScript functions into a shared library:
 //
-//   *.ts --(scriptc)--> static archive --(clang)--> .so / .dylib / .dll
+//   *.ts --(scriptc)--> static archive --(clang or zig)--> .so / .dylib / .dll
+//
+// Users install scriptc themselves, as it is large and only needed when there is
+// something to compile. It is deliberately not declared as an optional peer
+// dependency: npm would then install it even with --omit=dev.
 //
 // The output directory holds `jobs-<hash>.<ext>` and `jobs.manifest.json`.
 // Naming libraries by content hash matters: every platform loader returns the
@@ -12,10 +16,13 @@
 const { execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
+const { createRequire } = require("node:module");
+const os = require("node:os");
 const path = require("node:path");
+const { renameUndefinedSymbols } = require("./coff");
 
 // Bump when the generated code or manifest changes incompatibly.
-const CACHE_VERSION = 4;
+const CACHE_VERSION = 5;
 // Mirrors kMaxJobArity in src/job_registry.h.
 const MAX_ARITY = 16;
 
@@ -31,11 +38,10 @@ const MAP_VIEW_SYMBOL = "native_threads_jobs_map_view";
 // addon, so inside a job that import means job_runtime.ts instead.
 const PACKAGE_NAME = require("../package.json").name;
 const RUNTIME_SOURCE = path.join(__dirname, "job_runtime.ts");
-// C support for it: views.h goes into everything scriptc compiles, views.c into
-// the final library. A directory of its own, because it becomes an include path.
-const LIBRARY_DIR = path.join(__dirname, "job_library");
-const VIEWS_HEADER = "views.h";
-const VIEWS_SOURCE = path.join(LIBRARY_DIR, "views.c");
+// C support for it, linked into the final library.
+const VIEWS_SOURCE = path.join(__dirname, "job_views.c");
+// Other minor versions of scriptc may change what this file relies on.
+const SCRIPTC_VERSION = "0.6";
 // Mirrors kParameterTypes in src/shared_state.h.
 const SHARED_TYPES = [
   "SharedInt", "SharedArrayBuffer", "SharedString", "SharedMutex",
@@ -186,7 +192,7 @@ function collectSources(files) {
 function computeSourceHash(sources, scriptcVersion) {
   const hash = crypto.createHash("sha256");
   hash.update(JSON.stringify([CACHE_VERSION, process.platform, process.arch, scriptcVersion]));
-  for (const file of [...sources, RUNTIME_SOURCE, VIEWS_SOURCE, path.join(LIBRARY_DIR, VIEWS_HEADER)]) {
+  for (const file of [...sources, RUNTIME_SOURCE, VIEWS_SOURCE]) {
     const content = fs.readFileSync(file);
     hash.update(`\0${path.basename(file)}\0${content.length}\0`);
     hash.update(content);
@@ -292,7 +298,7 @@ function generateProfile(exports, usesRuntime) {
     profile_format: 1,
     name: "native-threads-jobs",
     entry: "entry.ts",
-    emission: "c",
+    emission: "llvm",
     abi: {
       prefix: ABI_PREFIX,
       init_symbol: INIT_SYMBOL,
@@ -320,74 +326,90 @@ function getSharedLibExtension() {
   return ".so";
 }
 
-/** scriptc's runtime needs the GNU C library surface, not MSVC's. */
-const windowsTarget = () =>
-  `--target=${process.arch === "arm64" ? "aarch64" : "x86_64"}-w64-windows-gnu`;
+// scriptc needs these too. zig comes with everything it takes to build for Windows.
+const LINKER = process.platform === "win32"
+  ? { command: "zig", args: ["cc"], version: ["version"], install: "zig (https://ziglang.org/download/)" }
+  : { command: "clang", args: [], version: ["--version"], install: "clang" };
 
-/**
- * scriptc runs `clang` itself and has no option for extra flags. clang reads
- * this variable natively, and scriptc includes it in its cache keys.
- */
-function toolchainEnv(usesRuntime) {
-  const flags = { win32: [windowsTarget()], linux: ["-fPIC"] }[process.platform] ?? [];
-  const env = { ...process.env };
-  if (usesRuntime) {
-    // Found through CPATH because options in the variable cannot contain spaces.
-    flags.push("-include", VIEWS_HEADER);
-    env.CPATH = [LIBRARY_DIR, process.env.CPATH].filter(Boolean).join(path.delimiter);
-  }
-  if (flags.length > 0) {
-    const inherited = process.env.CCC_OVERRIDE_OPTIONS ?? "#"; // '#' silences logging
-    env.CCC_OVERRIDE_OPTIONS = [inherited, ...flags.map((flag) => `+${flag}`)].join(" ");
-  }
-  return env;
-}
-
-function linkArguments(archive, output, sources) {
+/** `usesRuntime` links job_views.c in, between the archive and its memory allocator. */
+function linkLibrary(archive, output, usesRuntime, verbose) {
+  const views = usesRuntime ? [VIEWS_SOURCE] : [];
+  // The whole archive, to export the jobs, but without the sections they don't use:
+  // most of scriptc's runtime, except on Windows, where it is a single section.
+  const wholeArchive = ["-Wl,--whole-archive", archive, "-Wl,--no-whole-archive", "-Wl,--gc-sections"];
+  let args;
   switch (process.platform) {
     case "win32":
-      return [
-        windowsTarget(), "-shared", "-static", "-O2", "-o", output, ...sources,
-        "-Wl,--whole-archive", archive, "-Wl,--no-whole-archive",
-        "-lwinpthread", "-ladvapi32", "-liphlpapi", "-lws2_32", "-luserenv", "-lbcrypt",
+      if (usesRuntime) {
+        const contents = fs.readFileSync(archive);
+        renameUndefinedSymbols(contents, { calloc: "nt_alloc", free: "nt_free" });
+        fs.writeFileSync(archive, contents);
+      }
+      args = [
+        "-target", "x86_64-windows-gnu", "-shared", ...views, ...wholeArchive,
+        "-ladvapi32", "-liphlpapi", "-lws2_32", "-luserenv", "-lbcrypt",
       ];
+      break;
     case "darwin":
-      return ["-dynamiclib", "-O2", "-o", output, ...sources, "-Wl,-all_load", archive, "-lm"];
+      args = ["-dynamiclib", ...views, "-Wl,-all_load", archive, "-Wl,-dead_strip", "-lm"];
+      break;
     default:
-      return [
-        "-shared", "-fPIC", "-O2", "-o", output, ...sources,
-        "-Wl,--whole-archive", archive, "-Wl,--no-whole-archive", "-lm",
-      ];
+      if (usesRuntime) views.push("-Wl,--wrap=calloc,--wrap=free");
+      args = ["-shared", "-fPIC", ...views, ...wholeArchive, "-lm"];
   }
+  run("Linking the job library", LINKER.command, [...LINKER.args, "-O2", "-o", output, ...args], { verbose });
 }
 
-function run(step, command, args, { env = process.env, verbose, rewriteOutput = (text) => text }) {
+function run(step, command, args, { verbose, rewriteOutput = (text) => text }) {
   try {
-    execFileSync(command, args, { env, stdio: verbose ? "inherit" : "pipe", windowsHide: true });
+    execFileSync(command, args, { stdio: verbose ? "inherit" : "pipe", windowsHide: true });
   } catch (error) {
     if (error.code === "ENOENT") {
-      const hint = process.platform === "win32" ? " and a MinGW-w64 toolchain" : "";
-      throw new Error(`${step} failed: '${command}' was not found. Compiling jobs requires clang${hint} on PATH.`);
+      throw new Error(`${step} failed: '${command}' was not found. Compiling jobs requires ${LINKER.install} on PATH.`);
     }
     const output = rewriteOutput(`${error.stdout ?? ""}${error.stderr ?? ""}`.trim());
     throw new Error(`${step} failed: ${output || error.message}`, { cause: error });
   }
 }
 
-function findScriptc() {
-  const packagePath = require.resolve("scriptc/package.json");
-  const { version, bin } = require(packagePath);
-  return { version, cli: path.join(path.dirname(packagePath), bin.scriptc) };
+/** Finds the scriptc installed for the jobs, the application or this package, or returns null. */
+function findScriptc(sourceDir) {
+  for (const dir of [sourceDir, process.cwd(), __dirname]) {
+    let packagePath;
+    try {
+      packagePath = createRequire(path.join(dir, "jobs.js")).resolve("scriptc/package.json");
+    } catch {
+      continue;
+    }
+    const { version, bin } = JSON.parse(fs.readFileSync(packagePath, "utf-8"));
+    return { version, cli: path.join(path.dirname(packagePath), bin.scriptc) };
+  }
+  return null;
+}
+
+function checkScriptc(scriptc, manifestPath) {
+  const install = `Install it with: npm install --save-dev scriptc@${SCRIPTC_VERSION}`;
+  if (!scriptc) {
+    const reason = fs.existsSync(manifestPath)
+      ? `The jobs changed since ${manifestPath} was built, or it was built for another platform`
+      : "The jobs have not been compiled yet";
+    throw new Error(`${reason}, and compiling them requires 'scriptc', which is not installed. ${install}`);
+  }
+  if (!scriptc.version.startsWith(`${SCRIPTC_VERSION}.`)) {
+    throw new Error(`scriptc ${scriptc.version} is not supported. ${install}`);
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Build
 // ---------------------------------------------------------------------------
 
-function readCachedBuild(manifestPath, hash) {
+/** Without scriptc, trusts a library built by any version from the same sources. */
+function readCachedBuild(manifestPath, sources, scriptc) {
   try {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
     const libraryPath = path.resolve(path.dirname(manifestPath), manifest.library);
+    const hash = computeSourceHash(sources, scriptc?.version ?? manifest.scriptc);
     if (manifest.hash === hash && fs.existsSync(libraryPath)) return { libraryPath, manifest };
   } catch {
     // Missing or corrupt cache: rebuild.
@@ -415,16 +437,16 @@ function buildJobSharedLibrary(options = {}) {
   const outDir = path.resolve(outputDir);
   const manifestPath = path.join(outDir, MANIFEST_NAME);
   const files = resolveJobFiles(inputPath);
-  const scriptc = findScriptc();
   const sources = collectSources(files);
-  const hash = computeSourceHash(sources, scriptc.version);
+  const scriptc = findScriptc(path.dirname(files[0]));
 
-  const cached = force ? null : readCachedBuild(manifestPath, hash);
+  const cached = force ? null : readCachedBuild(manifestPath, sources, scriptc);
   if (cached) {
     log(`Using cached job library: ${cached.libraryPath}`);
     return { ...cached, cached: true };
   }
 
+  checkScriptc(scriptc, manifestPath);
   const jobs = files.flatMap(parseJobExports);
   if (jobs.length === 0) throw new Error(`No exported job functions found in ${files.join(", ")}`);
   const duplicate = jobs.find((job, i) => jobs.findIndex(({ name }) => name === job.name) !== i);
@@ -435,31 +457,35 @@ function buildJobSharedLibrary(options = {}) {
   // A private directory per build keeps concurrent processes independent; the
   // finished files are then published with atomic renames.
   const buildDir = fs.mkdtempSync(path.join(outDir, "build-"));
+  // scriptc puts deeply nested files next to the archive, which could exceed the
+  // length limit of Windows paths inside the project.
+  const archiveDir = fs.mkdtempSync(path.join(os.tmpdir(), "nt-"));
   try {
+    const hash = computeSourceHash(sources, scriptc.version);
     const exports = manifestExports(jobs);
     const extension = getSharedLibExtension();
     const unique = force ? `-${Date.now().toString(36)}` : "";
     const libraryName = `jobs-${hash.slice(0, 16)}${unique}${extension}`;
 
     const profile = path.join(buildDir, "profile.json");
-    const archive = path.join(buildDir, "jobs.a");
+    const archive = path.join(archiveDir, "jobs.a");
     const library = path.join(buildDir, libraryName);
     const staged = stageSources(sources, buildDir);
     fs.writeFileSync(path.join(buildDir, "entry.ts"), generateEntry(jobs, buildDir, staged));
     fs.writeFileSync(profile, JSON.stringify(generateProfile(exports, staged !== null), null, 2));
 
     const rewriteOutput = (text) => (staged ? unstagePaths(text, staged) : text);
-    run("scriptc job compilation", "clang", ["--version"], { verbose: false });
+    run("scriptc job compilation", LINKER.command, LINKER.version, { verbose: false });
     run("scriptc job compilation", process.execPath,
-      [scriptc.cli, "build", "--lib", "--profile", profile, "-o", archive],
-      { env: toolchainEnv(staged !== null), verbose, rewriteOutput });
-    run("Linking the job library", "clang", linkArguments(archive, library, staged ? [VIEWS_SOURCE] : []), { verbose });
+      [scriptc.cli, "build", "--lib", "--profile", profile, "-o", archive], { verbose, rewriteOutput });
+    linkLibrary(archive, library, staged !== null, verbose);
 
     const manifest = {
       library: `./${libraryName}`,
       init_symbol: INIT_SYMBOL,
       panic_sink_symbol: PANIC_SINK_SYMBOL,
       ...(staged && { callback_register_symbol: CALLBACK_SYMBOL, map_view_symbol: MAP_VIEW_SYMBOL }),
+      scriptc: scriptc.version,
       hash,
       exports,
     };
@@ -476,6 +502,7 @@ function buildJobSharedLibrary(options = {}) {
     return { libraryPath, manifest, cached: false };
   } finally {
     fs.rmSync(buildDir, { recursive: true, force: true });
+    fs.rmSync(archiveDir, { recursive: true, force: true });
   }
 }
 

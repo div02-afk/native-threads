@@ -123,6 +123,7 @@ public:
             InstanceMethod<&SharedArrayBufferWrapper::view<int32_t>>("int32"),
             InstanceMethod<&SharedArrayBufferWrapper::view<uint32_t>>("uint32"),
             InstanceMethod<&SharedArrayBufferWrapper::view<float>>("float32"),
+            InstanceMethod<&SharedArrayBufferWrapper::view<double>>("float64"),
             InstanceMethod<&SharedArrayBufferWrapper::get<uint8_t>>("getUint8"),
             InstanceMethod<&SharedArrayBufferWrapper::set<uint8_t>>("setUint8"),
             InstanceMethod<&SharedArrayBufferWrapper::get<int32_t>>("getInt32"),

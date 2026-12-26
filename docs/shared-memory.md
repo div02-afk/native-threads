@@ -68,6 +68,7 @@ class SharedArrayBuffer {
   int32(): Int32Array;
   uint32(): Uint32Array;
   float32(): Float32Array;
+  float64(): Float64Array;
 
   getUint8(offset: number): number;
   setUint8(offset: number, value: number): void;
@@ -84,7 +85,7 @@ Element access is atomic and does not take the lock. Offsets are in bytes, and m
 
 ### Views
 
-`bytes()`, `int32()`, `uint32()` and `float32()` return typed arrays that use the buffer's own memory. In jobs, that makes reading or writing an element a plain memory access instead of a call, [tens of times faster](benchmarks.md#shared-objects) than the methods above:
+`bytes()`, `int32()`, `uint32()`, `float32()` and `float64()` return typed arrays that use the buffer's own memory. In jobs, that makes reading or writing an element a plain memory access instead of a call, [tens of times faster](benchmarks.md#shared-objects) than the methods above:
 
 ```typescript
 import type { SharedArrayBuffer } from "native-threads";
@@ -99,10 +100,9 @@ export function scale(data: SharedArrayBuffer, index: number, threads: number, f
 ```
 
 - Nothing is synchronized. Give threads separate parts of the buffer, as above, or hold a [lock](synchronization.md) while using a view that others write to. In particular, do not wait for another thread by reading a view in a loop: the compiler may read it only once. Use a `Semaphore`, or `getInt32()`.
-- In jobs, an index out of bounds throws. On the main thread it behaves like any typed array.
+- As with any typed array, reading an index out of bounds gives `undefined`, and writing to one does nothing.
 - Loops written exactly as `for (let i = 0; i < view.length; i++)` compile to the fastest code. Use `subarray()` to select a range.
-- `scriptc` has no `Float64Array` yet, so there is no such view. Use `getFloat64()` and `setFloat64()`.
-- Views of 4-byte elements leave out any bytes after the last whole element.
+- Views leave out any bytes after the last whole element.
 - On the main thread, a view keeps the memory alive by itself. In a job, it is valid until the job ends.
 
 ## `SharedString`

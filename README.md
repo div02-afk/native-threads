@@ -1,10 +1,13 @@
 # native-threads
 
-Run TypeScript functions on real OS threads from Node.js. Exported functions are compiled to native code on first use with [`scriptc`](https://scriptc.dev) and clang, cached, and executed with `std::thread`, outside V8.
+Run TypeScript functions on real OS threads from Node.js. Exported functions are compiled to native code on first use with [`scriptc`](https://scriptc.dev), cached, and executed with `std::thread`, outside V8.
 
 ```bash
 npm install native-threads
+npm install --save-dev scriptc@0.6 # the compiler, only needed where jobs are compiled
 ```
+
+See [Requirements](#requirements) for the other tools this needs.
 
 ## Quick start
 
@@ -63,7 +66,7 @@ See [Shared memory](docs/shared-memory.md) and [Synchronization](docs/synchroniz
 
 ## When to use it
 
-Good fits are CPU-bound, numeric jobs that run for at least a few milliseconds, particularly floating-point or recursive ones. V8 is already very good at some code: integer and bitwise loops can run *slower* natively than in plain JavaScript, because every value is a 64-bit float. Check the [benchmarks](docs/benchmarks.md) and measure your own workload.
+Good fits are CPU-bound, numeric jobs that run for at least a few milliseconds. Most of the gain comes from using several threads: on a single one, V8 is about as fast for much code, although recursive and some floating-point jobs run several times faster natively. Check the [benchmarks](docs/benchmarks.md) and measure your own workload.
 
 Current limitations:
 
@@ -77,9 +80,11 @@ Current limitations:
 | :--- | :--- |
 | Node.js | 24 or newer |
 | Installing | CMake 3.15+ and a C++17 compiler (GCC, Clang or MSVC) |
-| Compiling jobs | `clang` on `PATH`; on Windows, also a [MinGW-w64](https://www.mingw-w64.org/) toolchain |
+| Compiling jobs | `scriptc` 0.6, and `clang` on `PATH` (on Windows, [`zig`](https://ziglang.org/download/) instead) |
 
-Jobs that are already compiled load without clang. Libraries are specific to an operating system and CPU architecture.
+`scriptc` is a separate install because of its size, about 600 MB, and because applications can do without it: jobs that are already compiled load without `scriptc`, clang or zig. [Compile them before deploying](docs/api-jobs.md#deploying), or make `scriptc` a regular dependency to compile in production.
+
+Jobs can be compiled on x64 and ARM64 Linux and macOS, and on x64 Windows. The first compilation on a Windows machine takes about half a minute longer, while zig prepares its libraries.
 
 ## API
 

@@ -103,16 +103,21 @@ describe("views", () => {
   });
 
   test("support every element type", async () => {
-    const buffer = new nt.SharedArrayBuffer(15);
-    assert.equal(await run("viewKinds", buffer), -1 + 0.5 + 3000 + 7);
+    const buffer = new nt.SharedArrayBuffer(27);
+    assert.equal(await run("viewKinds", buffer), -1 + 0.5 + 6000 + 7 + 0.25);
     assert.equal(buffer.uint32()[0], 2 ** 32 - 1);
     assert.equal(buffer.float32()[1], 0.5);
-    assert.deepEqual([buffer.bytes().length, buffer.int32().length], [15, 3]);
+    assert.equal(buffer.float64()[2], 0.25);
+    assert.deepEqual([buffer.bytes().length, buffer.int32().length, buffer.float64().length], [27, 6, 3]);
   });
 
-  test("are bounds-checked in jobs, and may be empty", async () => {
-    await assert.rejects(run("readPastView", new nt.SharedArrayBuffer(8)), /index 8 out of bounds/);
-    await assert.rejects(run("readPastView", new nt.SharedArrayBuffer(0)), /index 0 out of bounds/);
+  test("ignore indexes outside them, and may be empty", async () => {
+    const buffer = new nt.SharedArrayBuffer(8);
+    for (const index of [2, 3, -1, 0.5, 2 ** 20, 2 ** 31, 2 ** 40, -(2 ** 33)]) {
+      assert.equal(await run("reachOutsideView", buffer, index), 1, `index ${index}`);
+    }
+    assert.deepEqual([...buffer.int32()], [0, 0]);
+    assert.equal(await run("reachOutsideView", new nt.SharedArrayBuffer(0), 0), 1);
     assert.equal(new nt.SharedArrayBuffer(0).bytes().length, 0);
     assert.equal(new nt.SharedArrayBuffer(3).int32().length, 0);
   });

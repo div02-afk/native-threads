@@ -15,7 +15,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 // Bump when the generated code or manifest changes incompatibly.
-const CACHE_VERSION = 3;
+const CACHE_VERSION = 4;
 // Mirrors kMaxJobArity in src/job_registry.h.
 const MAX_ARITY = 16;
 
@@ -25,11 +25,17 @@ const JOB_PREFIX = "native_threads_job_";
 const INIT_SYMBOL = "native_threads_jobs_init";
 const PANIC_SINK_SYMBOL = "native_threads_jobs_set_panic_sink";
 const CALLBACK_SYMBOL = "native_threads_jobs_register_callback";
+const MAP_VIEW_SYMBOL = "native_threads_jobs_map_view";
 
 // Job files import shared types from this package. scriptc cannot compile the
 // addon, so inside a job that import means job_runtime.ts instead.
 const PACKAGE_NAME = require("../package.json").name;
 const RUNTIME_SOURCE = path.join(__dirname, "job_runtime.ts");
+// C support for it: views.h goes into everything scriptc compiles, views.c into
+// the final library. A directory of its own, because it becomes an include path.
+const LIBRARY_DIR = path.join(__dirname, "job_library");
+const VIEWS_HEADER = "views.h";
+const VIEWS_SOURCE = path.join(LIBRARY_DIR, "views.c");
 // Mirrors kParameterTypes in src/shared_state.h.
 const SHARED_TYPES = [
   "SharedInt", "SharedArrayBuffer", "SharedString", "SharedMutex",
@@ -180,7 +186,7 @@ function collectSources(files) {
 function computeSourceHash(sources, scriptcVersion) {
   const hash = crypto.createHash("sha256");
   hash.update(JSON.stringify([CACHE_VERSION, process.platform, process.arch, scriptcVersion]));
-  for (const file of [...sources, RUNTIME_SOURCE]) {
+  for (const file of [...sources, RUNTIME_SOURCE, VIEWS_SOURCE, path.join(LIBRARY_DIR, VIEWS_HEADER)]) {
     const content = fs.readFileSync(file);
     hash.update(`\0${path.basename(file)}\0${content.length}\0`);
     hash.update(content);
@@ -322,25 +328,36 @@ const windowsTarget = () =>
  * scriptc runs `clang` itself and has no option for extra flags. clang reads
  * this variable natively, and scriptc includes it in its cache keys.
  */
-function toolchainEnv() {
-  const flag = { win32: windowsTarget(), linux: "-fPIC" }[process.platform];
-  if (!flag) return process.env;
-  const inherited = process.env.CCC_OVERRIDE_OPTIONS ?? "#"; // '#' silences logging
-  return { ...process.env, CCC_OVERRIDE_OPTIONS: `${inherited} +${flag}` };
+function toolchainEnv(usesRuntime) {
+  const flags = { win32: [windowsTarget()], linux: ["-fPIC"] }[process.platform] ?? [];
+  const env = { ...process.env };
+  if (usesRuntime) {
+    // Found through CPATH because options in the variable cannot contain spaces.
+    flags.push("-include", VIEWS_HEADER);
+    env.CPATH = [LIBRARY_DIR, process.env.CPATH].filter(Boolean).join(path.delimiter);
+  }
+  if (flags.length > 0) {
+    const inherited = process.env.CCC_OVERRIDE_OPTIONS ?? "#"; // '#' silences logging
+    env.CCC_OVERRIDE_OPTIONS = [inherited, ...flags.map((flag) => `+${flag}`)].join(" ");
+  }
+  return env;
 }
 
-function linkArguments(archive, output) {
+function linkArguments(archive, output, sources) {
   switch (process.platform) {
     case "win32":
       return [
-        windowsTarget(), "-shared", "-static", "-o", output,
+        windowsTarget(), "-shared", "-static", "-O2", "-o", output, ...sources,
         "-Wl,--whole-archive", archive, "-Wl,--no-whole-archive",
         "-lwinpthread", "-ladvapi32", "-liphlpapi", "-lws2_32", "-luserenv", "-lbcrypt",
       ];
     case "darwin":
-      return ["-dynamiclib", "-o", output, "-Wl,-all_load", archive, "-lm"];
+      return ["-dynamiclib", "-O2", "-o", output, ...sources, "-Wl,-all_load", archive, "-lm"];
     default:
-      return ["-shared", "-fPIC", "-o", output, "-Wl,--whole-archive", archive, "-Wl,--no-whole-archive", "-lm"];
+      return [
+        "-shared", "-fPIC", "-O2", "-o", output, ...sources,
+        "-Wl,--whole-archive", archive, "-Wl,--no-whole-archive", "-lm",
+      ];
   }
 }
 
@@ -435,14 +452,14 @@ function buildJobSharedLibrary(options = {}) {
     run("scriptc job compilation", "clang", ["--version"], { verbose: false });
     run("scriptc job compilation", process.execPath,
       [scriptc.cli, "build", "--lib", "--profile", profile, "-o", archive],
-      { env: toolchainEnv(), verbose, rewriteOutput });
-    run("Linking the job library", "clang", linkArguments(archive, library), { verbose });
+      { env: toolchainEnv(staged !== null), verbose, rewriteOutput });
+    run("Linking the job library", "clang", linkArguments(archive, library, staged ? [VIEWS_SOURCE] : []), { verbose });
 
     const manifest = {
       library: `./${libraryName}`,
       init_symbol: INIT_SYMBOL,
       panic_sink_symbol: PANIC_SINK_SYMBOL,
-      ...(staged && { callback_register_symbol: CALLBACK_SYMBOL }),
+      ...(staged && { callback_register_symbol: CALLBACK_SYMBOL, map_view_symbol: MAP_VIEW_SYMBOL }),
       hash,
       exports,
     };

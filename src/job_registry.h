@@ -40,7 +40,7 @@ public:
     static std::shared_ptr<const JobLibrary> load(
         const std::string& path, const std::string& initSymbol,
         const std::string& panicSinkSymbol, const std::string& callbackSymbol,
-        std::vector<JobDescriptor> exports, std::string& error);
+        const std::string& mapViewSymbol, std::vector<JobDescriptor> exports, std::string& error);
 
     const Job* find(const std::string& name) const;
     const std::vector<Job>& jobs() const { return jobs_; }
@@ -57,6 +57,7 @@ private:
     InitFn                init_ = nullptr;
     PanicSinkFn           setPanicSink_ = nullptr;
     JobBridge::RegisterFn registerCallback_ = nullptr;  // only if jobs use shared types
+    JobBridge::MapViewFn  mapView_ = nullptr;           // likewise
     std::vector<Job>      jobs_;
 };
 

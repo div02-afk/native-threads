@@ -9,8 +9,14 @@ declare function native_threads_set_text(handle: number, text: string): number;
 
 // Operation numbers must match the Operation enum in src/job_bridge.cpp.
 
+// Go through this instead of calling native_threads_operation directly: in some
+// methods, scriptc 0.0.32 compiles a direct call to a ReferenceError.
+function operate(handle: number, operation: number, a: number, b: number): number {
+  return native_threads_operation(handle, operation, a, b);
+}
+
 function call(handle: number, operation: number): number {
-  return native_threads_operation(handle, operation, 0, 0);
+  return operate(handle, operation, 0, 0);
 }
 
 function checkInteger(value: number): number {
@@ -25,27 +31,75 @@ export class SharedInt {
   static fromHandle(handle: number): SharedInt { return new SharedInt(handle); }
 
   get(): number { return call(this.handle, 0); }
-  set(value: number): void { native_threads_operation(this.handle, 1, checkInteger(value), 0); }
-  add(delta: number): number { return native_threads_operation(this.handle, 2, checkInteger(delta), 0); }
+  set(value: number): void { operate(this.handle, 1, checkInteger(value), 0); }
+  add(delta: number): number { return operate(this.handle, 2, checkInteger(delta), 0); }
 }
 
 export class SharedArrayBuffer {
   private constructor(private readonly handle: number, readonly byteLength: number) {}
   static fromHandle(handle: number): SharedArrayBuffer { return new SharedArrayBuffer(handle, call(handle, 3)); }
 
-  private check(offset: number, size: number): number {
+  // Typed arrays own their memory, unless src/job_library arranges for the next
+  // one created to use a shared buffer instead.
+  private mapNext(bytes: number): void { operate(this.handle, 24, bytes, 0); }
+  private checkMapped(): void {
+    if (call(this.handle, 25) !== 1) throw new Error("SharedArrayBuffer: this scriptc version does not support views");
+  }
+
+  bytes(): Uint8Array {
+    if (this.byteLength === 0) return new Uint8Array(0);
+    this.mapNext(this.byteLength);
+    const view = new Uint8Array(this.byteLength);
+    this.checkMapped();
+    return view;
+  }
+  int32(): Int32Array {
+    const length = Math.floor(this.byteLength / 4);
+    if (length === 0) return new Int32Array(0);
+    this.mapNext(length * 4);
+    const view = new Int32Array(length);
+    this.checkMapped();
+    return view;
+  }
+  uint32(): Uint32Array {
+    const length = Math.floor(this.byteLength / 4);
+    if (length === 0) return new Uint32Array(0);
+    this.mapNext(length * 4);
+    const view = new Uint32Array(length);
+    this.checkMapped();
+    return view;
+  }
+  float32(): Float32Array {
+    const length = Math.floor(this.byteLength / 4);
+    if (length === 0) return new Float32Array(0);
+    this.mapNext(length * 4);
+    const view = new Float32Array(length);
+    this.checkMapped();
+    return view;
+  }
+
+  // The bridge answers NaN for an invalid offset. Checking here only then keeps
+  // the usual case fast; NaN may also be the value of a valid element.
+  private load(operation: number, offset: number, size: number): number {
+    const value = operate(this.handle, operation, offset, 0);
+    if (value !== value) this.check(offset, size);
+    return value;
+  }
+  private store(operation: number, offset: number, size: number, value: number): void {
+    if (operate(this.handle, operation, offset, value) !== 0) this.check(offset, size);
+  }
+  private check(offset: number, size: number): void {
     if (!(offset >= 0 && offset + size <= this.byteLength && offset % size === 0)) {
       throw new RangeError("SharedArrayBuffer: offset " + offset + " is out of bounds or not a multiple of " + size);
     }
-    return offset;
   }
 
-  getUint8(offset: number): number { return native_threads_operation(this.handle, 4, this.check(offset, 1), 0); }
-  setUint8(offset: number, value: number): void { native_threads_operation(this.handle, 5, this.check(offset, 1), value & 255); }
-  getInt32(offset: number): number { return native_threads_operation(this.handle, 6, this.check(offset, 4), 0); }
-  setInt32(offset: number, value: number): void { native_threads_operation(this.handle, 7, this.check(offset, 4), value | 0); }
-  getFloat64(offset: number): number { return native_threads_operation(this.handle, 8, this.check(offset, 8), 0); }
-  setFloat64(offset: number, value: number): void { native_threads_operation(this.handle, 9, this.check(offset, 8), value); }
+  getUint8(offset: number): number { return this.load(4, offset, 1); }
+  setUint8(offset: number, value: number): void { this.store(5, offset, 1, value & 255); }
+  getInt32(offset: number): number { return this.load(6, offset, 4); }
+  setInt32(offset: number, value: number): void { this.store(7, offset, 4, value | 0); }
+  getFloat64(offset: number): number { return this.load(8, offset, 8); }
+  setFloat64(offset: number, value: number): void { this.store(9, offset, 8, value); }
 
   read(offset: number, length: number): Uint8Array {
     if (!(offset >= 0 && length >= 0)) throw new RangeError("SharedArrayBuffer.read: offset and length must be >= 0");
@@ -132,6 +186,6 @@ export class Semaphore {
     if (!(permits >= 1 && permits < 9223372036854775808)) {
       throw new RangeError("Semaphore.release: permits must be >= 1");
     }
-    native_threads_operation(this.handle, 22, permits, 0);
+    operate(this.handle, 22, permits, 0);
   }
 }

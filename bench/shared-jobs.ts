@@ -11,9 +11,28 @@ export function addInt(counter: SharedInt, times: number): void {
 }
 
 export function getFloat64(buffer: SharedArrayBuffer, times: number): number {
+  const size = buffer.byteLength;
   let total = 0;
-  for (let i = 0; i < times; i++) total += buffer.getFloat64((i % 512) * 8);
+  for (let i = 0; i < times; ) {
+    for (let at = 0; at < size; at += 8, i++) total += buffer.getFloat64(at);
+  }
   return total;
+}
+
+export function readView(buffer: SharedArrayBuffer, times: number): number {
+  const view = buffer.int32();
+  let total = 0;
+  for (let done = 0; done < times; done += view.length) {
+    for (let i = 0; i < view.length; i++) total += view[i];
+  }
+  return total;
+}
+
+export function writeView(buffer: SharedArrayBuffer, times: number): void {
+  const view = buffer.int32();
+  for (let done = 0; done < times; done += view.length) {
+    for (let i = 0; i < view.length; i++) view[i] = i + done;
+  }
 }
 
 export function read4K(buffer: SharedArrayBuffer, times: number): number {

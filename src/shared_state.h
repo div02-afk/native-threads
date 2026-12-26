@@ -32,13 +32,17 @@ struct SharedInt {
 };
 
 // Element accesses are lock-free and individually atomic. Bulk copies are
-// atomic with respect to each other, but not to element accesses.
+// atomic with respect to each other, but not to element accesses. Memory
+// reached through data() is not synchronised at all.
 class SharedArrayBuffer {
 public:
     explicit SharedArrayBuffer(size_t length)
         : length_(length), words_(length / sizeof(uint64_t) + 1, 0) {}
 
     size_t length() const { return length_; }
+
+    // 8-byte aligned, and valid for as long as this object.
+    uint8_t* data() const { return reinterpret_cast<uint8_t*>(words_.data()); }
 
     bool contains(size_t offset, size_t length) const {
         return offset <= length_ && length <= length_ - offset;
@@ -56,21 +60,19 @@ public:
 
     void copyOut(size_t offset, uint8_t* out, size_t length) const {
         std::shared_lock<std::shared_mutex> lock(mutex_);
-        if (length > 0) std::memcpy(out, bytes() + offset, length);
+        if (length > 0) std::memcpy(out, data() + offset, length);
     }
     void copyIn(size_t offset, const uint8_t* in, size_t length) {
         std::unique_lock<std::shared_mutex> lock(mutex_);
-        if (length > 0) std::memcpy(bytes() + offset, in, length);
+        if (length > 0) std::memcpy(data() + offset, in, length);
     }
 
 private:
-    uint8_t* bytes() const { return reinterpret_cast<uint8_t*>(words_.data()); }
-
     template <typename T>
     std::atomic<T>* element(size_t offset) const {
         static_assert(sizeof(std::atomic<T>) == sizeof(T) && std::atomic<T>::is_always_lock_free,
                       "elements must be plain lock-free atomics");
-        return reinterpret_cast<std::atomic<T>*>(bytes() + offset);
+        return reinterpret_cast<std::atomic<T>*>(data() + offset);
     }
 
     size_t                        length_;

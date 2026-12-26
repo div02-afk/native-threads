@@ -61,7 +61,7 @@ describe("data", () => {
 
   test("out-of-bounds access throws inside the job", async () => {
     const buffer = new nt.SharedArrayBuffer(16);
-    for (const offset of [-4, 2, 16, 2 ** 40, NaN]) {
+    for (const offset of [-4, 2, 3.5, 4.5, 16, 2 ** 40, NaN]) {
       await assert.rejects(run("getElement", buffer, offset), /out of bounds or not a multiple of 4/);
     }
     assert.equal(await run("getElement", buffer, 12), 0);
@@ -75,6 +75,69 @@ describe("data", () => {
     assert.equal(length, text.get().length);
     const empty = new nt.SharedString();
     assert.equal(await run("appendText", empty, 0), 0);
+  });
+});
+
+describe("views", () => {
+  test("jobs and the main thread see each other's writes", async () => {
+    const buffer = new nt.SharedArrayBuffer(4 * 1003);
+    const view = buffer.int32();
+    view.fill(5);
+    const handles = Array.from({ length: THREADS }, (_, i) => nt.spawn("bumpStripe", buffer, i, THREADS, 100));
+    await nt.join(handles);
+    assert.ok(view.every((value) => value === 105));
+    assert.equal(buffer.getInt32(4 * 1002), 105);
+  });
+
+  test("are kept consistent by a lock", async () => {
+    const buffer = new nt.SharedArrayBuffer(4);
+    await runMany(THREADS, "incrementViewLocked", new nt.SharedMutex(), buffer, 3_000);
+    assert.equal(buffer.int32()[0], THREADS * 3_000);
+  });
+
+  test("do not affect ordinary arrays, or free shared memory", async () => {
+    const [a, b] = [new nt.SharedArrayBuffer(64), new nt.SharedArrayBuffer(64)];
+    assert.deepEqual(await runMany(THREADS, "mixViews", a, b, 2_000), Array(THREADS).fill(1 + 2 + 3 + 100));
+    assert.deepEqual([...a.read(0, 3), ...b.read(0, 2)], [1, 3, 0, 2, 0]);
+    assert.equal(await run("mixViews", a, a, 1), 2 + 2 + 3 + 100);
+  });
+
+  test("support every element type", async () => {
+    const buffer = new nt.SharedArrayBuffer(15);
+    assert.equal(await run("viewKinds", buffer), -1 + 0.5 + 3000 + 7);
+    assert.equal(buffer.uint32()[0], 2 ** 32 - 1);
+    assert.equal(buffer.float32()[1], 0.5);
+    assert.deepEqual([buffer.bytes().length, buffer.int32().length], [15, 3]);
+  });
+
+  test("are bounds-checked in jobs, and may be empty", async () => {
+    await assert.rejects(run("readPastView", new nt.SharedArrayBuffer(8)), /index 8 out of bounds/);
+    await assert.rejects(run("readPastView", new nt.SharedArrayBuffer(0)), /index 0 out of bounds/);
+    assert.equal(new nt.SharedArrayBuffer(0).bytes().length, 0);
+    assert.equal(new nt.SharedArrayBuffer(3).int32().length, 0);
+  });
+
+  test("work next to scriptc's optional runtime parts", async () => {
+    assert.equal(await run("usesRegex", new nt.SharedArrayBuffer(9)), 9);
+  });
+
+  test("keep the memory alive on the main thread", () => {
+    const { status, stdout, stderr } = runIsolated(`
+      const views = [];
+      for (let i = 0; i < 200; i++) {
+        const buffer = new nt.SharedArrayBuffer(100_000);
+        buffer.bytes().fill(i);
+        views.push(buffer.bytes());
+      }
+      for (let i = 0; i < 5; i++) gc();
+      console.log(views.every((view, i) => view.every((byte) => byte === i)));
+      const buffer = new nt.SharedArrayBuffer(8);
+      try { structuredClone(buffer.bytes(), { transfer: [buffer.bytes().buffer] }); } catch {}
+      buffer.setUint8(0, 9);
+      console.log(buffer.bytes()[0]);
+    `, { args: ["--expose-gc"] });
+    assert.equal(stdout, "true\n9", stderr);
+    assert.equal(status, 0);
   });
 });
 

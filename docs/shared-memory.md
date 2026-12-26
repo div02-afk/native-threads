@@ -36,7 +36,7 @@ await join([1, 2, 3, 4].map(() => spawn("doubleAll", next, data)));
 
 Individual operations are thread-safe, but sequences of them are not: `counter.set(counter.get() + 1)` can lose updates. Use `add()`, or hold a lock.
 
-Each operation is a call out of compiled code, which takes [tens of nanoseconds or more](benchmarks.md#shared-objects). In tight loops, copy blocks with `read()` and `write()`, and add up totals locally before a single `add()`.
+Each operation is a call out of compiled code, which takes [tens of nanoseconds or more](benchmarks.md#shared-objects). In tight loops, use [views](#views), and add up totals locally before a single `add()`.
 
 ## `SharedInt`
 
@@ -64,6 +64,11 @@ class SharedArrayBuffer {
   read(offset: number, length: number): Buffer; // copies; shorter near the end
   write(offset: number, data: Uint8Array): void; // RangeError if out of bounds
 
+  bytes(): Uint8Array; // views of the same memory, not copies
+  int32(): Int32Array;
+  uint32(): Uint32Array;
+  float32(): Float32Array;
+
   getUint8(offset: number): number;
   setUint8(offset: number, value: number): void;
   getInt32(offset: number): number;
@@ -76,6 +81,29 @@ class SharedArrayBuffer {
 Element access is atomic and does not take the lock. Offsets are in bytes, and must be in bounds and a multiple of the element size, otherwise a `RangeError` is thrown. Values use the platform's byte order and wrap like typed array elements.
 
 `read()` and `write()` are atomic with respect to each other, but may observe a concurrent element write halfway through the block. Use a lock where that matters.
+
+### Views
+
+`bytes()`, `int32()`, `uint32()` and `float32()` return typed arrays that use the buffer's own memory. In jobs, that makes reading or writing an element a plain memory access instead of a call, [tens of times faster](benchmarks.md#shared-objects) than the methods above:
+
+```typescript
+import type { SharedArrayBuffer } from "native-threads";
+
+/** Each of `threads` jobs scales its own part of the buffer. */
+export function scale(data: SharedArrayBuffer, index: number, threads: number, factor: number): void {
+  const all = data.float32();
+  const size = Math.ceil(all.length / threads);
+  const part = all.subarray(index * size, (index + 1) * size);
+  for (let i = 0; i < part.length; i++) part[i] = part[i] * factor;
+}
+```
+
+- Nothing is synchronized. Give threads separate parts of the buffer, as above, or hold a [lock](synchronization.md) while using a view that others write to. In particular, do not wait for another thread by reading a view in a loop: the compiler may read it only once. Use a `Semaphore`, or `getInt32()`.
+- In jobs, an index out of bounds throws. On the main thread it behaves like any typed array.
+- Loops written exactly as `for (let i = 0; i < view.length; i++)` compile to the fastest code. Use `subarray()` to select a range.
+- `scriptc` has no `Float64Array` yet, so there is no such view. Use `getFloat64()` and `setFloat64()`.
+- Views of 4-byte elements leave out any bytes after the last whole element.
+- On the main thread, a view keeps the memory alive by itself. In a job, it is valid until the job ends.
 
 ## `SharedString`
 

@@ -28,14 +28,18 @@ The time one operation takes inside a job, with one thread using the object and 
 
 | Operation | Linux, 1 thread | Linux, 8 threads | Windows, 1 thread | Windows, 8 threads |
 | :--- | ---: | ---: | ---: | ---: |
-| `SharedInt.add()` | 21 ns | 226 ns | 35 ns | 256 ns |
-| `SharedArrayBuffer.getFloat64()` | 31 ns | 61 ns | 38 ns | 61 ns |
-| `SharedArrayBuffer.read()`, 4 KiB | 109 ns | 748 ns | 374 ns | 1312 ns |
-| `SharedString.get()`, 32 characters | 145 ns | 649 ns | 329 ns | 1297 ns |
-| `SharedMutex` lock and unlock | 56 ns | 1712 ns | 84 ns | 1279 ns |
-| `SpinLock` lock and unlock | 56 ns | 966 ns | 73 ns | 1092 ns |
+| `SharedInt.add()` | 23 ns | 226 ns | 18 ns | 222 ns |
+| `SharedArrayBuffer.getFloat64()` | 25 ns | 52 ns | 23 ns | 42 ns |
+| `SharedArrayBuffer.int32()` element read | 0.5 ns | 0.7 ns | 0.5 ns | 0.8 ns |
+| `SharedArrayBuffer.int32()` element write | 0.9 ns | 2.5 ns | 0.9 ns | 2.7 ns |
+| `SharedArrayBuffer.read()`, 4 KiB | 133 ns | 873 ns | 132 ns | 1103 ns |
+| `SharedString.get()`, 32 characters | 166 ns | 852 ns | 234 ns | 1125 ns |
+| `SharedMutex` lock and unlock | 56 ns | 1671 ns | 52 ns | 1075 ns |
+| `SpinLock` lock and unlock | 63 ns | 874 ns | 48 ns | 993 ns |
 
-Reading 4 KiB at once costs no more than reading ten single elements, so copy blocks where possible. Competing for one object is far slower than using it alone: give threads separate parts of a buffer, and combine totals once at the end.
+[Views](shared-memory.md#views) such as `int32()` are by far the fastest way to reach many elements. The figures are for reading or writing them in order; in random order, expect several nanoseconds each.
+
+Competing for one object is far slower than using it alone: give threads separate parts of a buffer, and combine totals once at the end.
 
 ## Throughput
 

@@ -88,6 +88,7 @@ Napi::Value loadJobs(const Napi::CallbackInfo& info) {
         path, stringProperty(manifest, "init_symbol", "native_threads_jobs_init"),
         stringProperty(manifest, "panic_sink_symbol", "native_threads_jobs_set_panic_sink"),
         stringProperty(manifest, "callback_register_symbol", ""),
+        stringProperty(manifest, "map_view_symbol", ""),
         std::move(exports), error);
     if (!library) throw Napi::Error::New(env, "loadJobs(): " + error);
 

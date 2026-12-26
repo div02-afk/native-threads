@@ -25,6 +25,6 @@ Builds happen in a private temporary directory and are published with renames, s
 - `jobs` implements loading and `spawn()`. Each job runs on its own thread, with its own instance of the `scriptc` runtime.
 - `threads` implements `join()` and `threadResult()`. The last job to finish settles the promise through a thread-safe function, so nothing waits on the libuv thread pool.
 - `shared_state` implements the shared data types and locks, independently of Node.js. `shared_types` wraps them for JavaScript.
-- `job_bridge` gives a running job access to its shared arguments. Compiled code only holds the position of each argument, and calls back into the bridge to use it. The bridge also tracks the locks the job holds, and releases them when it ends.
+- `job_bridge` gives a running job access to its shared arguments. Compiled code only holds the position of each argument, and calls back into the bridge to use it. Views are the exception: [`src/job_library`](../src/job_library/) hooks the allocation of typed arrays in `scriptc`'s runtime, so that one can use a shared buffer's memory. This depends on the exact `scriptc` version, so check it when upgrading: if the hook no longer applies, creating a view throws. The bridge also tracks the locks the job holds, and releases them when it ends.
 
 Compiled code cannot unwind: by default, an uncaught error aborts the process. The addon registers a handler for each job that jumps back to the thread's entry point and records the message, which `join()` reports. Memory still held by the failed job is not reclaimed.

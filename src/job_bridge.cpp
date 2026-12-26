@@ -16,6 +16,7 @@ enum Operation : uint32_t {
     kLock, kTryLock, kUnlock,
     kReadLock, kTryReadLock, kReadUnlock, kWriteLock, kTryWriteLock, kWriteUnlock,
     kAcquire, kTryAcquire, kRelease, kCount,
+    kMapView, kViewMapped,
 };
 
 // The job runtime validates what it sends and reports readable errors. These
@@ -35,7 +36,7 @@ bool toOffset(double value, size_t& offset) {
 
 template <typename T>
 bool elementOffset(const SharedArrayBuffer& buffer, double value, size_t& offset) {
-    return toOffset(value, offset) && offset % sizeof(T) == 0 && buffer.contains(offset, sizeof(T));
+    return toOffset(value, offset) && static_cast<double>(offset) == value && offset % sizeof(T) == 0 && buffer.contains(offset, sizeof(T));
 }
 
 template <typename T>
@@ -90,7 +91,8 @@ std::shared_ptr<LockClient> JobBridge::lockClient(const std::shared_ptr<Lock>& l
     return std::make_shared<LockClient>(lock);
 }
 
-void JobBridge::attach(RegisterFn registerHandler) {
+void JobBridge::attach(RegisterFn registerHandler, MapViewFn mapView) {
+    mapView_ = mapView;
     auto add = [&](const char* name, auto* handler) {
         registerHandler(name, reinterpret_cast<void (*)()>(handler), this);
     };
@@ -137,6 +139,13 @@ double JobBridge::operate(double handle, uint32_t operation, double a, double b)
         return static_cast<double>(text_.size());
     }
     if (operation <= kWriteUnlock) return lockOperation(handle, operation);
+    if (operation == kMapView) {
+        auto* buffer = get<SharedArrayBuffer>(handle);
+        size_t length;
+        if (!buffer || !mapView_ || !toOffset(a, length) || !buffer->contains(0, length)) return 0;
+        return mapView_(buffer->data(), length);
+    }
+    if (operation == kViewMapped) return mapView_ && mapView_(nullptr, 0);
 
     auto* semaphore = get<Semaphore>(handle);
     if (!semaphore) return kInvalid;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -118,6 +119,10 @@ public:
             InstanceAccessor<&SharedArrayBufferWrapper::byteLength>("byteLength"),
             InstanceMethod<&SharedArrayBufferWrapper::read>("read"),
             InstanceMethod<&SharedArrayBufferWrapper::write>("write"),
+            InstanceMethod<&SharedArrayBufferWrapper::view<uint8_t>>("bytes"),
+            InstanceMethod<&SharedArrayBufferWrapper::view<int32_t>>("int32"),
+            InstanceMethod<&SharedArrayBufferWrapper::view<uint32_t>>("uint32"),
+            InstanceMethod<&SharedArrayBufferWrapper::view<float>>("float32"),
             InstanceMethod<&SharedArrayBufferWrapper::get<uint8_t>>("getUint8"),
             InstanceMethod<&SharedArrayBufferWrapper::set<uint8_t>>("setUint8"),
             InstanceMethod<&SharedArrayBufferWrapper::get<int32_t>>("getInt32"),
@@ -155,6 +160,23 @@ private:
         native_->copyIn(offset, bytes.Data(), bytes.Length());
     }
 
+    // All views share one ArrayBuffer, which keeps the native memory alive on
+    // its own and so may outlive this object.
+    template <typename T>
+    Napi::Value view(const Napi::CallbackInfo& info) {
+        if (arrayBuffer_.IsEmpty()) {
+            auto owner = std::make_unique<std::shared_ptr<SharedArrayBuffer>>(native_);
+            auto created = Napi::ArrayBuffer::New(
+                info.Env(), native_->data(), native_->length(),
+                [](Napi::Env, void*, std::shared_ptr<SharedArrayBuffer>* hint) { delete hint; },
+                owner.get());
+            owner.release();
+            arrayBuffer_ = Napi::Persistent(created);
+        }
+        return Napi::TypedArrayOf<T>::New(info.Env(), native_->length() / sizeof(T),
+                                          arrayBuffer_.Value(), 0);
+    }
+
     template <typename T>
     size_t elementOffset(const Napi::Value& value) {
         const size_t offset = toSize(value, "SharedArrayBuffer: offset must be a number");
@@ -185,6 +207,8 @@ private:
             native_->store<T>(offset, value.DoubleValue());
         }
     }
+
+    Napi::Reference<Napi::ArrayBuffer> arrayBuffer_;
 };
 
 class SharedStringWrapper : public SharedWrapper<SharedStringWrapper, SharedString> {

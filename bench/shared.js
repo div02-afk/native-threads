@@ -13,6 +13,8 @@ const THREADS = 8;
 const OPERATIONS = [
   ["`SharedInt.add()`", "addInt", () => new nt.SharedInt(), 1_000_000],
   ["`SharedArrayBuffer.getFloat64()`", "getFloat64", () => new nt.SharedArrayBuffer(4096), 1_000_000],
+  ["`SharedArrayBuffer.int32()` element read", "readView", () => new nt.SharedArrayBuffer(4096), 50_000_000],
+  ["`SharedArrayBuffer.int32()` element write", "writeView", () => new nt.SharedArrayBuffer(4096), 50_000_000],
   ["`SharedArrayBuffer.read()`, 4 KiB", "read4K", () => new nt.SharedArrayBuffer(4096), 100_000],
   ["`SharedString.get()`, 32 characters", "getString", () => new nt.SharedString("x".repeat(32)), 100_000],
   ["`SharedMutex` lock and unlock", "lockMutex", () => new nt.SharedMutex(), 200_000],
@@ -30,6 +32,8 @@ async function measure(threads, times, job, ...args) {
   return samples.sort((a, b) => a - b)[REPEATS >> 1];
 }
 
+const format = (ns) => `${ns.toFixed(ns < 10 ? 1 : 0)} ns`;
+
 async function main() {
   nt.loadJobs(path.join(__dirname, "shared-jobs.ts"));
   console.log(`${os.cpus()[0].model.trim()}, ${os.availableParallelism()} logical CPUs, ` +
@@ -39,7 +43,7 @@ async function main() {
   for (const [label, job, create, times] of OPERATIONS) {
     const alone = await measure(1, times, job, create());
     const contended = await measure(THREADS, times, job, create());
-    console.log(`| ${label} | ${alone.toFixed(0)} ns | ${contended.toFixed(0)} ns |`);
+    console.log(`| ${label} | ${format(alone)} | ${format(contended)} |`);
   }
 }
 

@@ -101,7 +101,7 @@ std::string panicText(const char* raw) {
 std::shared_ptr<const JobLibrary> JobLibrary::load(
     const std::string& path, const std::string& initSymbol,
     const std::string& panicSinkSymbol, const std::string& callbackSymbol,
-    std::vector<JobDescriptor> exports, std::string& error) {
+    const std::string& mapViewSymbol, std::vector<JobDescriptor> exports, std::string& error) {
     auto library = std::make_shared<JobLibrary>();
     if (!library->library_.load(path, error)) return nullptr;
 
@@ -111,6 +111,10 @@ std::shared_ptr<const JobLibrary> JobLibrary::load(
     if (!callbackSymbol.empty()) {
         library->registerCallback_ =
             reinterpret_cast<JobBridge::RegisterFn>(library->library_.symbol(callbackSymbol));
+    }
+    if (!mapViewSymbol.empty()) {
+        library->mapView_ =
+            reinterpret_cast<JobBridge::MapViewFn>(library->library_.symbol(mapViewSymbol));
     }
 
     library->jobs_.reserve(exports.size());
@@ -146,7 +150,7 @@ const JobLibrary::Job* JobLibrary::find(const std::string& name) const {
 JobOutcome JobLibrary::run(const Job& job, const std::vector<JobArgument>& args) const {
     // Destroyed on return, which releases any locks the job left behind.
     JobBridge bridge(args);
-    if (registerCallback_) bridge.attach(registerCallback_);
+    if (registerCallback_) bridge.attach(registerCallback_, mapView_);
 
     // Compiled code sees shared objects as their argument position.
     std::vector<double> values;

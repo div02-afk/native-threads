@@ -126,3 +126,55 @@ export function waitForGate(gate: Semaphore, value: SharedInt): number {
 export function plain(value: number): number {
   return value;
 }
+
+/** Adds one to every element of a stripe, directly in shared memory. */
+export function bumpStripe(buffer: SharedArrayBuffer, first: number, step: number, times: number): void {
+  const view = buffer.int32();
+  for (let k = 0; k < times; k++) {
+    for (let i = first; i < view.length; i += step) view[i] = view[i] + 1;
+  }
+}
+
+export function incrementViewLocked(mutex: SharedMutex, buffer: SharedArrayBuffer, times: number): void {
+  const view = buffer.int32();
+  for (let i = 0; i < times; i++) {
+    mutex.lock();
+    view[0] = view[0] + 1;
+    mutex.unlock();
+  }
+}
+
+/** Creates many views of two buffers next to ordinary arrays, which must stay separate. */
+export function mixViews(a: SharedArrayBuffer, b: SharedArrayBuffer, times: number): number {
+  let total = 0;
+  for (let i = 0; i < times; i++) {
+    const own = new Uint8Array(a.byteLength);
+    const first = a.bytes();
+    const second = b.bytes();
+    const same = a.bytes().subarray(1);
+    own[0] = 100;
+    first[0] = 1;
+    second[0] = 2;
+    same[0] = 3;
+    const copy = first.slice(0, 2);
+    copy[0] = 50;
+    total = first[0] + second[0] + first[1] + own[0] + own[1];
+  }
+  return total;
+}
+
+export function viewKinds(buffer: SharedArrayBuffer): number {
+  buffer.uint32()[0] = 4294967295;
+  buffer.float32()[1] = 0.5;
+  buffer.bytes()[8] = 7;
+  return buffer.int32()[0] + buffer.float32()[1] + 1000 * buffer.int32().length + buffer.getUint8(8);
+}
+
+export function readPastView(buffer: SharedArrayBuffer): number {
+  const view = buffer.bytes();
+  return view[view.length];
+}
+
+export function usesRegex(buffer: SharedArrayBuffer): number {
+  return /^a+$/.test("aaa") ? buffer.bytes().length : 0;
+}

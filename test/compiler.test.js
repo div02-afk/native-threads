@@ -160,6 +160,21 @@ describe("scriptc as a separate install", () => {
     });
     assert.throws(() => nt.loadJobs(dir), /scriptc 0\.7\.1 is not supported/);
   });
+
+  test("is set up again if another process was doing so", (t) => {
+    // Stands in for scriptc: fails twice like the real one does on Windows.
+    const cli = `
+      const fs = require("node:fs");
+      if (process.argv[2] === "build") throw new Error("setups: " + fs.readFileSync(__dirname + "/log"));
+      fs.appendFileSync(__dirname + "/log", "x");
+      if (fs.readFileSync(__dirname + "/log").length < 3) throw new Error("EPERM: operation not permitted, rename");`;
+    const dir = tempProject(t, {
+      "jobs.ts": code,
+      "node_modules/scriptc/package.json": JSON.stringify({ version: "0.6.0", bin: { scriptc: "cli.js" } }),
+      "node_modules/scriptc/cli.js": cli,
+    });
+    assert.throws(() => nt.loadJobs(dir), /setups: xxx/);
+  });
 });
 
 describe("automatic discovery", () => {

@@ -164,15 +164,18 @@ export function mixViews(a: SharedArrayBuffer, b: SharedArrayBuffer, times: numb
 }
 
 export function viewKinds(buffer: SharedArrayBuffer): number {
+  buffer.float64()[2] = 0.25;
   buffer.uint32()[0] = 4294967295;
   buffer.float32()[1] = 0.5;
   buffer.bytes()[8] = 7;
-  return buffer.int32()[0] + buffer.float32()[1] + 1000 * buffer.int32().length + buffer.getUint8(8);
+  return buffer.int32()[0] + buffer.float32()[1] + 1000 * buffer.int32().length + buffer.getUint8(8) + buffer.float64()[2];
 }
 
-export function readPastView(buffer: SharedArrayBuffer): number {
-  const view = buffer.bytes();
-  return view[view.length];
+/** Writes outside the view, and returns 1 if reading there gives undefined. */
+export function reachOutsideView(buffer: SharedArrayBuffer, index: number): number {
+  const view = buffer.int32();
+  view[index] = 7;
+  return view[index] === undefined ? 1 : 0;
 }
 
 export function usesRegex(buffer: SharedArrayBuffer): number {

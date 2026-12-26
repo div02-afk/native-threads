@@ -8,9 +8,6 @@ declare function native_threads_write(handle: number, offset: number, data: Uint
 declare function native_threads_set_text(handle: number, text: string): number;
 
 // Operation numbers must match the Operation enum in src/job_bridge.cpp.
-
-// Go through this instead of calling native_threads_operation directly: in some
-// methods, scriptc 0.0.32 compiles a direct call to a ReferenceError.
 function operate(handle: number, operation: number, a: number, b: number): number {
   return native_threads_operation(handle, operation, a, b);
 }
@@ -39,7 +36,7 @@ export class SharedArrayBuffer {
   private constructor(private readonly handle: number, readonly byteLength: number) {}
   static fromHandle(handle: number): SharedArrayBuffer { return new SharedArrayBuffer(handle, call(handle, 3)); }
 
-  // Typed arrays own their memory, unless src/job_library arranges for the next
+  // Typed arrays own their memory, unless src/job_views.c arranges for the next
   // one created to use a shared buffer instead.
   private mapNext(bytes: number): void { operate(this.handle, 24, bytes, 0); }
   private checkMapped(): void {
@@ -74,6 +71,14 @@ export class SharedArrayBuffer {
     if (length === 0) return new Float32Array(0);
     this.mapNext(length * 4);
     const view = new Float32Array(length);
+    this.checkMapped();
+    return view;
+  }
+  float64(): Float64Array {
+    const length = Math.floor(this.byteLength / 8);
+    if (length === 0) return new Float64Array(0);
+    this.mapNext(length * 8);
+    const view = new Float64Array(length);
     this.checkMapped();
     return view;
   }

@@ -9,7 +9,7 @@ This directory contains standalone example consumer projects demonstrating how t
 
 ## Running Examples
 
-Workers are compiled and cached on demand when `jobs.load('./workers.ts')` is called, which requires `clang` (see [Requirements](../README.md#requirements)).
+Workers are compiled and cached on demand when `jobs.load('./workers.ts')` is called, which requires `scriptc` and a few tools (see [Requirements](../README.md#requirements)).
 
 ### Running Simple Example
 

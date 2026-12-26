@@ -18,7 +18,7 @@ public:
     // Registers a channel handler for the calling thread's runtime instance.
     using RegisterFn = int32_t (*)(const char* name, void (*handler)(), void* context);
 
-    // native_threads_jobs_map_view in src/job_library/views.c.
+    // native_threads_jobs_map_view in src/job_views.c.
     using MapViewFn = int32_t (*)(void* data, size_t bytes);
 
     explicit JobBridge(const std::vector<JobArgument>& arguments);

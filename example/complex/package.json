@@ -10,5 +10,8 @@
   },
   "dependencies": {
     "native-threads": "file:../.."
+  },
+  "devDependencies": {
+    "scriptc": "^0.6.0"
   }
 }

@@ -21,6 +21,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # The other runners come with clang, which scriptc uses everywhere but on Windows.
+      - if: runner.os == 'Windows'
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
       - run: npm ci
       - run: npm run typecheck
       - run: npm test

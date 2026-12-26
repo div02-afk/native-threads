@@ -1,6 +1,6 @@
 {
   "name": "native-threads",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "main": "index.js",
   "types": "index.d.ts",
   "files": [
@@ -55,11 +55,11 @@
   },
   "dependencies": {
     "cmake-js": "^8.0.0",
-    "node-addon-api": "^8.9.2",
-    "scriptc": "^0.0.32"
+    "node-addon-api": "^8.9.2"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "scriptc": "^0.6.0",
     "typescript": "^7.0.2"
   }
 }

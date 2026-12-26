@@ -49,6 +49,21 @@ describe("SharedArrayBuffer", () => {
     assert.throws(() => new nt.SharedArrayBuffer(2 ** 60), RangeError);
     assert.throws(() => new nt.SharedArrayBuffer(), TypeError);
   });
+
+  test("reads and writes elements", () => {
+    const buffer = new nt.SharedArrayBuffer(20);
+    buffer.setUint8(1, 258);
+    buffer.setInt32(4, 2 ** 31);
+    buffer.setFloat64(8, Math.PI);
+    assert.equal(buffer.getUint8(1), 2);
+    assert.equal(buffer.getInt32(4), -(2 ** 31));
+    assert.equal(buffer.getFloat64(8), Math.PI);
+    assert.equal(buffer.read(8, 8).readDoubleLE(), Math.PI);
+    assert.throws(() => buffer.getFloat64(16), RangeError); // only 4 bytes left
+    assert.throws(() => buffer.getInt32(2), RangeError);
+    assert.throws(() => buffer.setUint8(20, 0), RangeError);
+    assert.throws(() => buffer.setUint8(0), TypeError);
+  });
 });
 
 test("SharedString stores text", () => {
@@ -60,7 +75,7 @@ test("SharedString stores text", () => {
 });
 
 describe("locks", () => {
-  for (const name of ["SharedMutex", "RecursiveMutex"]) {
+  for (const name of ["SharedMutex", "RecursiveMutex", "SpinLock"]) {
     test(`${name} locks, and refuses to unlock when not held`, () => {
       const lock = new nt[name]();
       assert.throws(() => lock.unlock(), /not held/);
@@ -69,6 +84,16 @@ describe("locks", () => {
       assert.equal(lock.tryLock(), true);
       lock.unlock();
       assert.throws(() => lock.unlock(), /not held/);
+    });
+  }
+
+  for (const name of ["SharedMutex", "SpinLock"]) {
+    test(`${name} throws instead of deadlocking on itself`, () => {
+      const lock = new nt[name]();
+      lock.lock();
+      assert.throws(() => lock.lock(), /would deadlock/);
+      lock.unlock();
+      assert.equal(lock.tryLock(), true);
     });
   }
 
@@ -97,6 +122,7 @@ describe("locks", () => {
     assert.throws(() => lock.readUnlock(), /no read lock/);
     lock.writeLock();
     assert.equal(lock.tryReadLock(), false);
+    assert.throws(() => lock.readLock(), /would deadlock/);
     lock.writeUnlock();
     assert.throws(() => lock.writeUnlock(), /not held/);
   });

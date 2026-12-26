@@ -11,8 +11,8 @@ An advanced multi-threading architecture showcase demonstrating high-performance
    - N-Body physics simulation (`nBodySimulation`)
    - Dense Matrix multiplication trace (`matrixMultiplyTrace`)
 2. **Shared Memory Data Structures & Worker Integration**:
-   - `SharedInt`: Atomic 64-bit integer operations, and passing the current value to jobs (`spawn("fib", fibCounter)`, `spawn("sum", [counter, 200])`)
-   - `SharedArrayBuffer`: Native byte buffer with reader-writer locking
+   - `SharedInt`: Atomic 64-bit integer, used by four jobs to claim rows of an image (`renderMandelbrot`)
+   - `SharedArrayBuffer`: Native byte buffer the same jobs render into
    - `SharedString`: Thread-safe UTF-8 string container
 3. **Advanced Concurrency Primitives**:
    - `RWLock`: Shared readers / single exclusive writer lock

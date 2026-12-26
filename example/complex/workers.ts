@@ -3,6 +3,8 @@
  * Includes CPU-bound algorithms, fractals, physics, hashing, and simulations.
  */
 
+import type { SharedArrayBuffer, SharedInt } from "native-threads";
+
 export function fib(n: number): number {
   return n < 2 ? n : fib(n - 1) + fib(n - 2);
 }
@@ -108,6 +110,24 @@ export function mandelbrotRegion(
     }
   }
   return totalIters;
+}
+
+/**
+ * Renders the Mandelbrot set into a shared one-byte-per-pixel image. Threads
+ * claim rows from a shared counter, so none sits idle while rows remain.
+ * Returns the number of rows this thread rendered.
+ */
+export function renderMandelbrot(nextRow: SharedInt, image: SharedArrayBuffer, width: number, height: number): number {
+  const pixels = new Uint8Array(width);
+  let rows = 0;
+  for (let row = nextRow.add(1) - 1; row < height; row = nextRow.add(1) - 1) {
+    for (let column = 0; column < width; column++) {
+      pixels[column] = mandelbrot(-2 + (3 * column) / width, -1.5 + (3 * row) / height, 255);
+    }
+    image.write(row * width, pixels);
+    rows++;
+  }
+  return rows;
 }
 
 export function monteCarloPi(samples: number, seed: number): number {

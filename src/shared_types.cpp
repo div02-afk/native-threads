@@ -1,153 +1,15 @@
 #include "shared_types.h"
 
 #include <algorithm>
-#include <atomic>
-#include <condition_variable>
 #include <cstdint>
-#include <mutex>
 #include <new>
-#include <shared_mutex>
 #include <stdexcept>
 #include <string>
-#include <thread>
+#include <type_traits>
 #include <utility>
-#include <vector>
+#include <variant>
 
 namespace {
-
-// ===========================================================================
-// Native state
-//
-// Free of any N-API state, so instances may be used and released on any thread.
-// unlock() variants return false when the lock is not held, which would be
-// undefined behaviour on the underlying std:: types.
-// ===========================================================================
-
-struct SharedInt {
-    std::atomic<int64_t> value;
-    explicit SharedInt(int64_t initial) : value(initial) {}
-};
-
-struct SharedArrayBuffer {
-    std::vector<uint8_t>      data;
-    mutable std::shared_mutex mutex;
-    explicit SharedArrayBuffer(size_t length) : data(length, 0) {}
-};
-
-struct SharedString {
-    std::string               value;
-    mutable std::shared_mutex mutex;
-    explicit SharedString(std::string initial) : value(std::move(initial)) {}
-};
-
-class SharedMutex {
-public:
-    void lock()    { mutex_.lock(); held_ = true; }
-    bool tryLock() { return mutex_.try_lock() && (held_ = true); }
-    bool unlock() {
-        if (!held_.exchange(false)) return false;
-        mutex_.unlock();
-        return true;
-    }
-
-private:
-    std::mutex        mutex_;
-    std::atomic<bool> held_{false};
-};
-
-class RWLock {
-public:
-    void readLock()     { mutex_.lock_shared(); ++readers_; }
-    bool tryReadLock()  { return mutex_.try_lock_shared() && ++readers_ > 0; }
-    void writeLock()    { mutex_.lock(); writing_ = true; }
-    bool tryWriteLock() { return mutex_.try_lock() && (writing_ = true); }
-
-    bool readUnlock() {
-        int64_t readers = readers_.load();
-        do {
-            if (readers == 0) return false;
-        } while (!readers_.compare_exchange_weak(readers, readers - 1));
-        mutex_.unlock_shared();
-        return true;
-    }
-    bool writeUnlock() {
-        if (!writing_.exchange(false)) return false;
-        mutex_.unlock();
-        return true;
-    }
-
-private:
-    std::shared_mutex    mutex_;
-    std::atomic<int64_t> readers_{0};
-    std::atomic<bool>    writing_{false};
-};
-
-class Semaphore {
-public:
-    explicit Semaphore(int64_t initial) : count_(initial) {}
-
-    void acquire() {
-        std::unique_lock<std::mutex> lock(mutex_);
-        available_.wait(lock, [this] { return count_ > 0; });
-        --count_;
-    }
-    bool tryAcquire() {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (count_ == 0) return false;
-        --count_;
-        return true;
-    }
-    void release(int64_t permits) {
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            count_ += permits;
-        }
-        available_.notify_all();
-    }
-    int64_t count() const {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return count_;
-    }
-
-private:
-    mutable std::mutex      mutex_;
-    std::condition_variable available_;
-    int64_t                 count_;
-};
-
-class RecursiveMutex {
-public:
-    void lock()    { mutex_.lock(); entered(); }
-    bool tryLock() { return mutex_.try_lock() && entered(); }
-    bool unlock() {
-        // Only the owner can observe its own id here, so this cannot race.
-        if (owner_.load() != std::this_thread::get_id()) return false;
-        if (--depth_ == 0) owner_ = std::thread::id();
-        mutex_.unlock();
-        return true;
-    }
-
-private:
-    bool entered() {
-        owner_ = std::this_thread::get_id();
-        ++depth_;
-        return true;
-    }
-
-    std::recursive_mutex         mutex_;
-    std::atomic<std::thread::id> owner_{std::thread::id()};
-    int64_t                      depth_ = 0;  // guarded by mutex_
-};
-
-class SpinLock {
-public:
-    void lock()    { while (flag_.test_and_set(std::memory_order_acquire)) {} }
-    bool tryLock() { return !flag_.test_and_set(std::memory_order_acquire); }
-    bool unlock()  { flag_.clear(std::memory_order_release); return true; }
-
-private:
-    std::atomic_flag flag_ = ATOMIC_FLAG_INIT;
-};
 
 // ===========================================================================
 // Argument conversion
@@ -174,9 +36,12 @@ size_t toSize(const Napi::Value& value, const char* signature) {
     return static_cast<size_t>(number);
 }
 
-void requireHeld(const Napi::CallbackInfo& info, bool wasHeld, const char* message) {
-    if (!wasHeld) throw Napi::Error::New(info.Env(), message);
+void require(const Napi::CallbackInfo& info, bool condition, const char* message) {
+    if (!condition) throw Napi::Error::New(info.Env(), message);
 }
+
+constexpr auto kWouldDeadlock =
+    "this thread already holds the lock; waiting for it would deadlock";
 
 // ===========================================================================
 // JS wrappers
@@ -231,11 +96,7 @@ private:
     }
     Napi::Value add(const Napi::CallbackInfo& info) {
         const int64_t delta = toInt64(info[0], "SharedInt.add(delta: number)");
-        const int64_t before = native_->value.fetch_add(delta);
-        // Add as unsigned so the reported value wraps exactly like the atomic.
-        const auto after = static_cast<int64_t>(static_cast<uint64_t>(before) +
-                                                static_cast<uint64_t>(delta));
-        return Napi::Number::New(info.Env(), static_cast<double>(after));
+        return Napi::Number::New(info.Env(), static_cast<double>(native_->add(delta)));
     }
 };
 
@@ -257,12 +118,18 @@ public:
             InstanceAccessor<&SharedArrayBufferWrapper::byteLength>("byteLength"),
             InstanceMethod<&SharedArrayBufferWrapper::read>("read"),
             InstanceMethod<&SharedArrayBufferWrapper::write>("write"),
+            InstanceMethod<&SharedArrayBufferWrapper::get<uint8_t>>("getUint8"),
+            InstanceMethod<&SharedArrayBufferWrapper::set<uint8_t>>("setUint8"),
+            InstanceMethod<&SharedArrayBufferWrapper::get<int32_t>>("getInt32"),
+            InstanceMethod<&SharedArrayBufferWrapper::set<int32_t>>("setInt32"),
+            InstanceMethod<&SharedArrayBufferWrapper::get<double>>("getFloat64"),
+            InstanceMethod<&SharedArrayBufferWrapper::set<double>>("setFloat64"),
         });
     }
 
 private:
     Napi::Value byteLength(const Napi::CallbackInfo& info) {
-        return Napi::Number::New(info.Env(), static_cast<double>(native_->data.size()));
+        return Napi::Number::New(info.Env(), static_cast<double>(native_->length()));
     }
 
     Napi::Value read(const Napi::CallbackInfo& info) {
@@ -270,12 +137,9 @@ private:
         const size_t offset = toSize(info[0], kSignature);
         const size_t length = toSize(info[1], kSignature);
 
-        // The size never changes after construction, so only the copy is locked.
-        const auto& data = native_->data;
-        const size_t readable = offset >= data.size() ? 0 : std::min(length, data.size() - offset);
-        auto out = Napi::Buffer<uint8_t>::New(info.Env(), readable);
-        std::shared_lock<std::shared_mutex> lock(native_->mutex);
-        std::copy_n(data.data() + (readable ? offset : 0), readable, out.Data());
+        const size_t start = std::min(offset, native_->length());
+        auto out = Napi::Buffer<uint8_t>::New(info.Env(), std::min(length, native_->length() - start));
+        native_->copyOut(start, out.Data(), out.Length());
         return out;
     }
 
@@ -285,13 +149,41 @@ private:
         if (!info[1].IsBuffer()) throw Napi::TypeError::New(info.Env(), kSignature);
 
         auto bytes = info[1].As<Napi::Buffer<uint8_t>>();
-        const size_t length = bytes.Length();
-        auto& data = native_->data;
-        if (offset > data.size() || length > data.size() - offset) {
+        if (!native_->contains(offset, bytes.Length())) {
             throw Napi::RangeError::New(info.Env(), "SharedArrayBuffer.write out of bounds");
         }
-        std::unique_lock<std::shared_mutex> lock(native_->mutex);
-        std::copy_n(bytes.Data(), length, data.data() + offset);
+        native_->copyIn(offset, bytes.Data(), bytes.Length());
+    }
+
+    template <typename T>
+    size_t elementOffset(const Napi::Value& value) {
+        const size_t offset = toSize(value, "SharedArrayBuffer: offset must be a number");
+        if (offset % sizeof(T) != 0 || !native_->contains(offset, sizeof(T))) {
+            throw Napi::RangeError::New(value.Env(), "SharedArrayBuffer: offset " + std::to_string(offset) +
+                                                         " is out of bounds or not a multiple of " +
+                                                         std::to_string(sizeof(T)));
+        }
+        return offset;
+    }
+
+    template <typename T>
+    Napi::Value get(const Napi::CallbackInfo& info) {
+        return Napi::Number::New(info.Env(),
+                                 static_cast<double>(native_->load<T>(elementOffset<T>(info[0]))));
+    }
+
+    template <typename T>
+    void set(const Napi::CallbackInfo& info) {
+        const size_t offset = elementOffset<T>(info[0]);
+        if (!info[1].IsNumber()) {
+            throw Napi::TypeError::New(info.Env(), "SharedArrayBuffer: value must be a number");
+        }
+        auto value = info[1].As<Napi::Number>();
+        if constexpr (std::is_integral_v<T>) {
+            native_->store<T>(offset, static_cast<T>(value.Int32Value()));  // wraps like a typed array
+        } else {
+            native_->store<T>(offset, value.DoubleValue());
+        }
     }
 };
 
@@ -318,13 +210,10 @@ private:
     }
 
     Napi::Value get(const Napi::CallbackInfo& info) {
-        std::shared_lock<std::shared_mutex> lock(native_->mutex);
-        return Napi::String::New(info.Env(), native_->value);
+        return Napi::String::New(info.Env(), native_->get());
     }
     void set(const Napi::CallbackInfo& info) {
-        std::string next = toText(info[0], "SharedString.set(value: string)");
-        std::unique_lock<std::shared_mutex> lock(native_->mutex);
-        native_->value.swap(next);
+        native_->set(toText(info[0], "SharedString.set(value: string)"));
     }
 };
 
@@ -336,7 +225,8 @@ class LockWrapper : public SharedWrapper<LockWrapper<Native, Tag>, Native> {
 public:
     static constexpr napi_type_tag kTypeTag{0x6e61746976652d74, Tag};
 
-    explicit LockWrapper(const Napi::CallbackInfo& info) : SharedWrapper<Self, Native>(info) {}
+    explicit LockWrapper(const Napi::CallbackInfo& info)
+        : SharedWrapper<Self, Native>(info), client_(this->native_) {}
 
     static Napi::Function define(Napi::Env env, const char* name) {
         return Self::DefineClass(env, name, {
@@ -347,13 +237,15 @@ public:
     }
 
 private:
-    void lock(const Napi::CallbackInfo&) { this->native_->lock(); }
+    void lock(const Napi::CallbackInfo& info) { require(info, client_.lock(), kWouldDeadlock); }
     Napi::Value tryLock(const Napi::CallbackInfo& info) {
-        return Napi::Boolean::New(info.Env(), this->native_->tryLock());
+        return Napi::Boolean::New(info.Env(), client_.tryLock());
     }
     void unlock(const Napi::CallbackInfo& info) {
-        requireHeld(info, this->native_->unlock(), "unlock(): the lock is not held");
+        require(info, client_.unlock(), "unlock(): the lock is not held by this thread");
     }
+
+    MutexClient<Native> client_;
 };
 
 using SharedMutexWrapper    = LockWrapper<SharedMutex, 4>;
@@ -364,7 +256,8 @@ class RWLockWrapper : public SharedWrapper<RWLockWrapper, RWLock> {
 public:
     static constexpr napi_type_tag kTypeTag{0x6e61746976652d74, 7};
 
-    explicit RWLockWrapper(const Napi::CallbackInfo& info) : SharedWrapper(info) {}
+    explicit RWLockWrapper(const Napi::CallbackInfo& info)
+        : SharedWrapper(info), client_(native_) {}
 
     static Napi::Function define(Napi::Env env) {
         return DefineClass(env, "RWLock", {
@@ -378,20 +271,26 @@ public:
     }
 
 private:
-    void readLock(const Napi::CallbackInfo&)  { native_->readLock(); }
-    void writeLock(const Napi::CallbackInfo&) { native_->writeLock(); }
+    void readLock(const Napi::CallbackInfo& info) {
+        require(info, client_.readLock(), kWouldDeadlock);
+    }
+    void writeLock(const Napi::CallbackInfo& info) {
+        require(info, client_.writeLock(), kWouldDeadlock);
+    }
     Napi::Value tryReadLock(const Napi::CallbackInfo& info) {
-        return Napi::Boolean::New(info.Env(), native_->tryReadLock());
+        return Napi::Boolean::New(info.Env(), client_.tryReadLock());
     }
     Napi::Value tryWriteLock(const Napi::CallbackInfo& info) {
-        return Napi::Boolean::New(info.Env(), native_->tryWriteLock());
+        return Napi::Boolean::New(info.Env(), client_.tryWriteLock());
     }
     void readUnlock(const Napi::CallbackInfo& info) {
-        requireHeld(info, native_->readUnlock(), "readUnlock(): no read lock is held");
+        require(info, client_.readUnlock(), "readUnlock(): no read lock is held by this thread");
     }
     void writeUnlock(const Napi::CallbackInfo& info) {
-        requireHeld(info, native_->writeUnlock(), "writeUnlock(): the write lock is not held");
+        require(info, client_.writeUnlock(), "writeUnlock(): the write lock is not held by this thread");
     }
+
+    RWLockClient client_;
 };
 
 class SemaphoreWrapper : public SharedWrapper<SemaphoreWrapper, Semaphore> {
@@ -435,12 +334,21 @@ private:
 };
 
 template <typename Wrapper>
-bool addressArgument(const Napi::Object& object, double& out, std::shared_ptr<void>& keepAlive) {
+bool extract(const Napi::Object& object, SharedObject& out) {
     auto native = Wrapper::from(object);
     if (!native) return false;
-    out = static_cast<double>(reinterpret_cast<uintptr_t>(native.get()));
-    keepAlive = std::move(native);
+    out = std::move(native);
     return true;
+}
+
+// Returns monostate if `object` is not one of ours.
+SharedObject toSharedObject(const Napi::Object& object) {
+    SharedObject out;
+    (void)(extract<SharedIntWrapper>(object, out) || extract<SharedArrayBufferWrapper>(object, out) ||
+           extract<SharedStringWrapper>(object, out) || extract<SharedMutexWrapper>(object, out) ||
+           extract<RWLockWrapper>(object, out) || extract<SemaphoreWrapper>(object, out) ||
+           extract<RecursiveMutexWrapper>(object, out) || extract<SpinLockWrapper>(object, out));
+    return out;
 }
 
 }  // namespace
@@ -456,27 +364,21 @@ void defineSharedTypes(Napi::Env env, Napi::Object exports) {
     exports.Set("SpinLock",          SpinLockWrapper::define(env, "SpinLock"));
 }
 
-bool toJobArgument(Napi::Value value, double& out, std::shared_ptr<void>& keepAlive) {
+bool toJobArgument(Napi::Value value, size_t type, JobArgument& out) {
     if (value.IsNumber()) {
-        out = value.As<Napi::Number>().DoubleValue();
-        return true;
+        out.number = value.As<Napi::Number>().DoubleValue();
+        return type == 0;
     }
     if (!value.IsObject()) return false;
 
-    auto object = value.As<Napi::Object>();
-    if (auto integer = SharedIntWrapper::from(object)) {
-        out = static_cast<double>(integer->value.load());
+    const SharedObject object = toSharedObject(value.As<Napi::Object>());
+    if (type == 0) {
+        const auto* integer = std::get_if<std::shared_ptr<SharedInt>>(&object);
+        if (!integer) return false;
+        out.number = static_cast<double>((*integer)->value.load());
         return true;
     }
-    if (auto buffer = SharedArrayBufferWrapper::from(object)) {
-        out = static_cast<double>(reinterpret_cast<uintptr_t>(buffer->data.data()));
-        keepAlive = std::move(buffer);
-        return true;
-    }
-    return addressArgument<SharedStringWrapper>(object, out, keepAlive) ||
-           addressArgument<SharedMutexWrapper>(object, out, keepAlive) ||
-           addressArgument<RWLockWrapper>(object, out, keepAlive) ||
-           addressArgument<SemaphoreWrapper>(object, out, keepAlive) ||
-           addressArgument<RecursiveMutexWrapper>(object, out, keepAlive) ||
-           addressArgument<SpinLockWrapper>(object, out, keepAlive);
+    if (object.index() != type) return false;
+    out.object = object;
+    return true;
 }

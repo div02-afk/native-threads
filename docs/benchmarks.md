@@ -4,6 +4,7 @@
 | :--- | :--- |
 | `npm run bench` | [Throughput](#throughput) of CPU-bound jobs, compared with plain JavaScript |
 | `npm run bench:latency` | [Latency](#latency) of starting jobs, compared with `worker_threads` |
+| `npm run bench:shared` | [Cost of shared objects](#shared-objects) inside jobs |
 
 ## Latency
 
@@ -20,6 +21,21 @@ These jobs only multiply two numbers, so the time is all overhead. Measured on a
 Starting a native thread costs about as much as messaging a `Worker` that is already running, and several hundred times less than starting one.
 
 Loading jobs takes 2-4 seconds when they need compiling, and under a millisecond when they are cached.
+
+## Shared objects
+
+The time one operation takes inside a job, with one thread using the object and with 8 threads competing for it. Same laptop as above:
+
+| Operation | Linux, 1 thread | Linux, 8 threads | Windows, 1 thread | Windows, 8 threads |
+| :--- | ---: | ---: | ---: | ---: |
+| `SharedInt.add()` | 21 ns | 226 ns | 35 ns | 256 ns |
+| `SharedArrayBuffer.getFloat64()` | 31 ns | 61 ns | 38 ns | 61 ns |
+| `SharedArrayBuffer.read()`, 4 KiB | 109 ns | 748 ns | 374 ns | 1312 ns |
+| `SharedString.get()`, 32 characters | 145 ns | 649 ns | 329 ns | 1297 ns |
+| `SharedMutex` lock and unlock | 56 ns | 1712 ns | 84 ns | 1279 ns |
+| `SpinLock` lock and unlock | 56 ns | 966 ns | 73 ns | 1092 ns |
+
+Reading 4 KiB at once costs no more than reading ten single elements, so copy blocks where possible. Competing for one object is far slower than using it alone: give threads separate parts of a buffer, and combine totals once at the end.
 
 ## Throughput
 

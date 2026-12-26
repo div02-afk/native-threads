@@ -32,14 +32,43 @@ console.log(handles.map(threadResult)); // [39088169, 63245986]
 
 An uncaught `throw` in a job rejects `join()` and leaves the process running.
 
+## Sharing memory
+
+Jobs can work on the same memory as each other and the main thread, and coordinate with locks:
+
+```typescript
+// jobs.ts
+import type { SharedInt, SharedArrayBuffer } from "native-threads";
+
+export function sumBlocks(next: SharedInt, total: SharedInt, data: SharedArrayBuffer): void {
+  let sum = 0;
+  for (let at = next.add(4096) - 4096; at < data.byteLength; at = next.add(4096) - 4096) {
+    const block = data.read(at, 4096);
+    for (let i = 0; i < block.length; i++) sum += block[i];
+  }
+  total.add(sum);
+}
+```
+
+```javascript
+const [next, total] = [new SharedInt(), new SharedInt()];
+const data = new SharedArrayBuffer(1 << 20);
+data.write(0, Buffer.alloc(1 << 20, 1));
+
+await join([1, 2, 3, 4].map(() => spawn("sumBlocks", next, total, data)));
+console.log(total.get()); // 1048576
+```
+
+See [Shared memory](docs/shared-memory.md) and [Synchronization](docs/synchronization.md).
+
 ## When to use it
 
 Good fits are CPU-bound, numeric jobs that run for at least a few milliseconds, particularly floating-point or recursive ones. V8 is already very good at some code: integer and bitwise loops can run *slower* natively than in plain JavaScript, because every value is a 64-bit float. Check the [benchmarks](docs/benchmarks.md) and measure your own workload.
 
 Current limitations:
 
-- Jobs take up to 16 `number` parameters and return `number` or `void`.
-- Jobs cannot use Node.js APIs, or read or write shared memory. A `SharedInt` argument is passed as its value at spawn time; see [Shared memory](docs/shared-memory.md#passing-shared-objects-to-jobs).
+- Jobs take up to 16 parameters, each a `number` or a shared object, and return `number` or `void`. Plain objects, arrays and strings cannot be passed.
+- Jobs cannot use Node.js APIs.
 - Each `spawn()` creates an OS thread (tens of microseconds) and starts from fresh module state.
 
 ## Requirements
@@ -84,6 +113,7 @@ npm test
 npm run typecheck
 npm run bench         # throughput
 npm run bench:latency
+npm run bench:shared
 npm run example:simple
 npm run example:complex
 ```

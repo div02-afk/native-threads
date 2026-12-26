@@ -4,12 +4,39 @@ These objects keep their data in native memory, and every operation on them is t
 
 ## Passing shared objects to jobs
 
-Any shared object or lock can be passed to `spawn()`, and stays alive until the job finishes. Jobs only receive numbers, however:
+Declare parameters with the types from this package, and pass the objects to `spawn()`. The job and the main thread then work on the same memory:
 
-- A `SharedInt` arrives as its value at the time of the `spawn()` call. Later changes are not visible to the job.
-- Everything else arrives as an opaque address. Job code cannot dereference it, so it is only useful as an identifier.
+```typescript
+// jobs.ts
+import type { SharedInt, SharedArrayBuffer } from "native-threads";
 
-Jobs therefore cannot read or write shared memory, or take locks. Return results from the job instead, and combine them after `join()`.
+/** Doubles every byte. Threads claim 4 KiB blocks until none are left. */
+export function doubleAll(next: SharedInt, data: SharedArrayBuffer): void {
+  const size = 4096;
+  for (let at = next.add(size) - size; at < data.byteLength; at = next.add(size) - size) {
+    const block = data.read(at, size);
+    for (let i = 0; i < block.length; i++) block[i] = block[i] * 2;
+    data.write(at, block);
+  }
+}
+```
+
+```javascript
+const next = new shared.Int();
+const data = new shared.Buffer(1 << 20);
+await join([1, 2, 3, 4].map(() => spawn("doubleAll", next, data)));
+```
+
+- All data types below and all [locks](synchronization.md) work this way, with the same methods as on the main thread. Helper files can import the types too.
+- `spawn()` throws a `TypeError` if an argument does not have the declared type. A parameter declared as `number` also accepts a `SharedInt`, and receives its value at the time of the call.
+- Shared objects stay alive until every job using them has finished.
+- Jobs cannot create, return or store shared objects in one another.
+- In jobs, `SharedArrayBuffer.read()` returns a plain `Uint8Array`, without the extra methods of Node's `Buffer`.
+- Only named imports are supported (`import type { ... }`), and nothing but these types can be used in a job.
+
+Individual operations are thread-safe, but sequences of them are not: `counter.set(counter.get() + 1)` can lose updates. Use `add()`, or hold a lock.
+
+Each operation is a call out of compiled code, which takes [tens of nanoseconds or more](benchmarks.md#shared-objects). In tight loops, copy blocks with `read()` and `write()`, and add up totals locally before a single `add()`.
 
 ## `SharedInt`
 
@@ -36,8 +63,19 @@ class SharedArrayBuffer {
   readonly byteLength: number;
   read(offset: number, length: number): Buffer; // copies; shorter near the end
   write(offset: number, data: Uint8Array): void; // RangeError if out of bounds
+
+  getUint8(offset: number): number;
+  setUint8(offset: number, value: number): void;
+  getInt32(offset: number): number;
+  setInt32(offset: number, value: number): void;
+  getFloat64(offset: number): number;
+  setFloat64(offset: number, value: number): void;
 }
 ```
+
+Element access is atomic and does not take the lock. Offsets are in bytes, and must be in bounds and a multiple of the element size, otherwise a `RangeError` is thrown. Values use the platform's byte order and wrap like typed array elements.
+
+`read()` and `write()` are atomic with respect to each other, but may observe a concurrent element write halfway through the block. Use a lock where that matters.
 
 ## `SharedString`
 

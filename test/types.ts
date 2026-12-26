@@ -10,6 +10,7 @@ const info: Record<string, { arity: number }> = jobs.info();
 const cached: boolean = jobs.build({ inputPath: "jobs.ts" }).cached;
 const mutex: InstanceType<typeof nt.SharedMutex> = new sync.Mutex();
 const bytes: Buffer = new shared.Buffer(8).read(0, 8);
+const element: number = new shared.Buffer(8).getFloat64(0);
 
 // @ts-expect-error strings are not job arguments
 spawn("job", "text");
@@ -18,4 +19,4 @@ join([{}]);
 // @ts-expect-error byteLength is read-only
 new shared.Buffer(8).byteLength = 1;
 
-export { bytes, cached, done, info, mutex, result };
+export { bytes, cached, done, element, info, mutex, result };

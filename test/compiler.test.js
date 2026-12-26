@@ -19,9 +19,11 @@ describe("parseJobExports", () => {
 
   test("finds functions and arrow functions", (t) => {
     const jobs = parse(t, `
+      import type { SharedInt, RWLock as Lock } from "native-threads";
       export function a(x: number, y: number,): number { return x + y; }
       export const b = (x: number): void => {};
       export function c() { return 1; }
+      export function d(count: SharedInt, x, lock: Lock) {}
       export const notAJob = (1 + 2);
       function internal(s: string): string { return s; }
       // export function commented(): number { return 1; }
@@ -29,7 +31,12 @@ describe("parseJobExports", () => {
     `);
     assert.deepEqual(
       jobs.map(({ name, params, returnType }) => [name, params, returnType]),
-      [["a", ["x", "y"], "number"], ["b", ["x"], "void"], ["c", [], "number"]]
+      [
+        ["a", ["number", "number"], "number"],
+        ["b", ["number"], "void"],
+        ["c", [], "number"],
+        ["d", ["SharedInt", "number", "RWLock"], "number"],
+      ]
     );
   });
 

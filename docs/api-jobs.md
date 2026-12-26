@@ -4,7 +4,7 @@
 
 Every exported function in a job file becomes a job. Signatures are checked when the file is compiled:
 
-- Up to 16 parameters, all of type `number`.
+- Up to 16 parameters, each a `number` or a [shared object](shared-memory.md#passing-shared-objects-to-jobs).
 - Returns `number` or `void`.
 - No `async`, generator or generic functions, and no optional, default, rest or destructured parameters.
 

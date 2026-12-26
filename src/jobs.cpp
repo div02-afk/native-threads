@@ -4,6 +4,8 @@
 #include "shared_types.h"
 #include "threads.h"
 
+#include <algorithm>
+#include <iterator>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -15,6 +17,15 @@ namespace {
 std::string stringProperty(const Napi::Object& object, const char* key, const std::string& fallback) {
     Napi::Value value = object.Get(key);
     return value.IsString() ? value.As<Napi::String>().Utf8Value() : fallback;
+}
+
+size_t parseParameterType(Napi::Env env, const Napi::Value& value, const std::string& job) {
+    const std::string type = value.IsString() ? value.As<Napi::String>().Utf8Value() : "";
+    const auto* found = std::find(std::begin(kParameterTypes), std::end(kParameterTypes), type);
+    if (found == std::end(kParameterTypes)) {
+        throw Napi::TypeError::New(env, "loadJobs(): job '" + job + "' has unsupported parameter type '" + type + "'");
+    }
+    return static_cast<size_t>(found - std::begin(kParameterTypes));
 }
 
 JobDescriptor parseExport(Napi::Env env, const Napi::Value& value) {
@@ -35,7 +46,20 @@ JobDescriptor parseExport(Napi::Env env, const Napi::Value& value) {
     if (!arity.IsNumber()) {
         throw Napi::TypeError::New(env, "loadJobs(): job '" + job.name + "' needs a numeric arity");
     }
-    job.arity = arity.As<Napi::Number>().Uint32Value();
+    const uint32_t count = arity.As<Napi::Number>().Uint32Value();
+    if (count > kMaxJobArity) {
+        throw Napi::Error::New(env, "loadJobs(): job '" + job.name + "' declares " + std::to_string(count) +
+                                        " parameters (maximum " + std::to_string(kMaxJobArity) + ")");
+    }
+    job.params.assign(count, 0);  // numbers, unless the manifest says otherwise
+
+    if (entry.Get("params").IsArray()) {
+        auto params = entry.Get("params").As<Napi::Array>();
+        if (params.Length() != count) {
+            throw Napi::TypeError::New(env, "loadJobs(): job '" + job.name + "' has an arity that does not match its params");
+        }
+        for (uint32_t i = 0; i < count; ++i) job.params[i] = parseParameterType(env, params.Get(i), job.name);
+    }
     return job;
 }
 
@@ -63,6 +87,7 @@ Napi::Value loadJobs(const Napi::CallbackInfo& info) {
     auto library = JobLibrary::load(
         path, stringProperty(manifest, "init_symbol", "native_threads_jobs_init"),
         stringProperty(manifest, "panic_sink_symbol", "native_threads_jobs_set_panic_sink"),
+        stringProperty(manifest, "callback_register_symbol", ""),
         std::move(exports), error);
     if (!library) throw Napi::Error::New(env, "loadJobs(): " + error);
 
@@ -88,27 +113,26 @@ Napi::Value spawn(const Napi::CallbackInfo& info) {
         throw Napi::RangeError::New(env, "spawn(): unknown or unloaded job function '" + name + "'");
     }
 
-    const size_t arity = job->descriptor.arity;
+    const std::vector<size_t>& params = job->descriptor.params;
+    const size_t arity = params.size();
     if (info.Length() - 1 != arity) {
         throw Napi::TypeError::New(env, "spawn(): job '" + name + "' expects " +
                                             std::to_string(arity) + " argument(s), got " +
                                             std::to_string(info.Length() - 1));
     }
 
-    std::vector<double> args(arity);
-    std::vector<std::shared_ptr<void>> keepAlive(arity);
+    std::vector<JobArgument> args(arity);
     for (size_t i = 0; i < arity; ++i) {
-        if (!toJobArgument(info[i + 1], args[i], keepAlive[i])) {
-            throw Napi::TypeError::New(env, "spawn(): argument " + std::to_string(i + 1) + " of '" +
-                                                name + "' must be a number or shared primitive");
+        if (!toJobArgument(info[i + 1], params[i], args[i])) {
+            throw Napi::TypeError::New(env, "spawn(): argument " + std::to_string(i + 1) + " of '" + name +
+                                                "' must be a " + (params[i] == 0 ? "number" : kParameterTypes[params[i]]));
         }
     }
 
     auto state = std::make_shared<JobState>();
     try {
         // `library` keeps both the code and `job` alive until the call returns.
-        std::thread([state, library, job, args = std::move(args),
-                     keepAlive = std::move(keepAlive)]() mutable {
+        std::thread([state, library, job, args = std::move(args)]() mutable {
             JobOutcome outcome = library->run(*job, args);
             library.reset();
             state->finish(std::move(outcome));
@@ -135,7 +159,7 @@ Napi::Value getJobInfo(const Napi::CallbackInfo& info) {
     if (auto library = JobRegistry::instance().current()) {
         for (const auto& job : library->jobs()) {
             Napi::Object entry = Napi::Object::New(env);
-            entry.Set("arity", Napi::Number::New(env, static_cast<double>(job.descriptor.arity)));
+            entry.Set("arity", Napi::Number::New(env, static_cast<double>(job.descriptor.params.size())));
             result.Set(job.descriptor.name, entry);
         }
     }

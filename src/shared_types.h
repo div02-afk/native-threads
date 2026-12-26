@@ -1,17 +1,16 @@
 #pragma once
 
+#include "shared_state.h"
+
 #include <napi.h>
 
-#include <memory>
+#include <cstddef>
 
 // Defines SharedInt, SharedArrayBuffer, SharedString, SharedMutex, RWLock,
 // Semaphore, RecursiveMutex and SpinLock on `exports`.
 void defineSharedTypes(Napi::Env env, Napi::Object exports);
 
-// Converts a spawn() argument to the double a compiled job receives:
-//   number     -> itself
-//   SharedInt  -> its value at spawn time
-//   any other shared object -> an opaque address (jobs cannot dereference it)
-// `keepAlive` retains the native object for the duration of the job. Returns
-// false if `value` is none of these.
-bool toJobArgument(Napi::Value value, double& out, std::shared_ptr<void>& keepAlive);
+// Converts a spawn() argument for a parameter of the given type (an index into
+// kParameterTypes). Number parameters also accept a SharedInt, which is passed
+// as its value at spawn time. Returns false if the value does not fit.
+bool toJobArgument(Napi::Value value, size_t type, JobArgument& out);

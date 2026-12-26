@@ -50,7 +50,7 @@
   "description": "Node.js native multithreading addon with TypeScript job compilation via scriptc",
   "repository": {
     "type": "git",
-    "url": "https://github.com/div02-afk/threaded.git"
+    "url": "git+https://github.com/div02-afk/native-threads.git"
   },
   "dependencies": {
     "cmake-js": "^8.0.0",

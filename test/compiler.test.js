@@ -175,6 +175,29 @@ describe("scriptc as a separate install", () => {
     });
     assert.throws(() => nt.loadJobs(dir), /setups: xxx/);
   });
+
+  test("is run again if another process replaced it, but not after other errors", (t) => {
+    // Stands in for scriptc: its executable is replaced during the first build.
+    const cli = `
+      const fs = require("node:fs");
+      const executable = __dirname + "/bin/scriptc.exe";
+      const replace = () => {
+        fs.mkdirSync(__dirname + "/bin", { recursive: true });
+        fs.writeFileSync(executable + ".new", "");
+        fs.renameSync(executable + ".new", executable);
+      };
+      fs.appendFileSync(__dirname + "/log", process.argv[2] + " ");
+      const log = fs.readFileSync(__dirname + "/log", "utf8");
+      if (process.argv[2] !== "build") return replace();
+      if (log === "--version build ") replace();
+      throw new Error("runs: " + log);`;
+    const dir = tempProject(t, {
+      "jobs.ts": code,
+      "node_modules/scriptc/package.json": JSON.stringify({ version: "0.6.0", bin: { scriptc: "cli.js" } }),
+      "node_modules/scriptc/cli.js": cli,
+    });
+    assert.throws(() => nt.loadJobs(dir), /runs: --version build build \r?\n/);
+  });
 });
 
 describe("automatic discovery", () => {

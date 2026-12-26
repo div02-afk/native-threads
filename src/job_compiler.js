@@ -401,17 +401,29 @@ function checkScriptc(scriptc, manifestPath) {
 }
 
 /**
- * scriptc puts its executable in place the first time it runs. On Windows that
- * fails if another process, doing the same, is already running the executable.
+ * Runs scriptc, which puts its executable in place the first time. If several
+ * processes do that at once, each replaces the executable of the others. Windows
+ * refuses while it is running. Elsewhere, whoever is running it may then fail to
+ * find it. Either way, trying again works.
  */
-function setUpScriptc({ cli }) {
+function runScriptc(step, { cli }, args, options) {
   const executable = path.join(path.dirname(cli), "bin", "scriptc.exe"); // on every platform
-  for (let attempt = 1; !fs.existsSync(executable); attempt++) {
+  const identify = () => {
+    const stat = fs.statSync(executable, { throwIfNoEntry: false });
+    return stat && `${stat.ino} ${stat.ctimeMs}`;
+  };
+  for (let attempt = 1; ; attempt++) {
+    let before = identify();
     try {
-      run("Setting up scriptc", process.execPath, [cli, "--version"], { verbose: false });
+      if (!before) {
+        run("Setting up scriptc", process.execPath, [cli, "--version"], { verbose: false });
+        before = identify();
+      }
+      run(step, process.execPath, [cli, ...args], options);
       return;
     } catch (error) {
-      if (attempt === 10 || !/\b(EPERM|EACCES|EBUSY)\b/.test(error.message)) throw error;
+      const raced = identify() !== before || (!before && /\b(EPERM|EACCES|EBUSY)\b/.test(error.message));
+      if (attempt === 10 || !raced) throw error;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100 * attempt);
     }
   }
@@ -493,9 +505,8 @@ function buildJobSharedLibrary(options = {}) {
 
     const rewriteOutput = (text) => (staged ? unstagePaths(text, staged) : text);
     run("scriptc job compilation", LINKER.command, LINKER.version, { verbose: false });
-    setUpScriptc(scriptc);
-    run("scriptc job compilation", process.execPath,
-      [scriptc.cli, "build", "--lib", "--profile", profile, "-o", archive], { verbose, rewriteOutput });
+    runScriptc("scriptc job compilation", scriptc,
+      ["build", "--lib", "--profile", profile, "-o", archive], { verbose, rewriteOutput });
     linkLibrary(archive, library, staged !== null, verbose);
 
     const manifest = {

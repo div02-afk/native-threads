@@ -1,32 +1,63 @@
-# Multi-Threading Performance Benchmarks
+# Benchmarks
 
-`native-threads` includes a comprehensive multi-threading benchmark and scenario test suite measuring speedup factors across compute-heavy parallel workloads compared to single-threaded sequential JavaScript execution.
+| Command | Measures |
+| :--- | :--- |
+| `npm run bench` | [Throughput](#throughput) of CPU-bound jobs, compared with plain JavaScript |
+| `npm run bench:latency` | [Latency](#latency) of starting jobs, compared with `worker_threads` |
 
----
+## Latency
 
-## Benchmark Scenarios & Results
+These jobs only multiply two numbers, so the time is all overhead. Measured on an Intel Core i5-12450H laptop with Node.js 24, as median (99th percentile):
 
-Tested on AMD Ryzen / Intel Core with 8 worker threads across intensive CPU-bound tasks:
+| Operation | Linux (WSL 2) | Windows 11 |
+| :--- | ---: | ---: |
+| `spawn()` call alone | 20 µs (97 µs) | 18 µs (49 µs) |
+| Start a thread, run a job, get the result | 36 µs (149 µs) | 59 µs (131 µs) |
+| The same, per job, 100 at a time | 28 µs (36 µs) | 41 µs (59 µs) |
+| `worker_threads`: start a `Worker`, get a result | 20.0 ms (21.3 ms) | 20.3 ms (21.9 ms) |
+| `worker_threads`: message a running `Worker` | 37 µs (155 µs) | 21 µs (79 µs) |
 
-| Benchmark Scenario | Description | Sequential Time | `native-threads` (8 Threads) | Speedup Factor |
-| :--- | :--- | :--- | :--- | :--- |
-| **Prime Counting** | 1.5M number prime scanning | ~0.18s | ~0.04s | **~4.1x faster** |
-| **Recursive Fibonacci** | `fib(39)` across 4 recursive trees | ~1.05s | ~0.30s | **~3.4x faster** |
-| **Mandelbrot 2D Grid** | 700x700 fractal grid (1000 iter) | ~0.22s | ~0.07s | **~3.1x faster** |
-| **Monte Carlo Pi** | 50M sample approximations | ~1.40s | ~0.27s | **~5.2x faster** |
-| **Matrix Multiply Trace** | Dense floating-point GEMM (250x250 x 4) | ~0.003s | ~0.001s | **~2.7x faster** |
-| **N-Body Physics** | 100-body gravitational simulations | ~0.57s | ~0.17s | **~3.4x faster** |
-| **MurmurHash3 Avalanche** | 16M 32-bit bitwise mixing passes | ~1.60s | ~0.32s | **~5.0x faster** |
-| **1D Cellular Automata** | 150,000 evolution steps (Rule 30/110) | ~2.50s | ~0.76s | **~3.3x faster** |
-| **TS Object Inits** | 8 Million object allocations | ~0.18s | ~0.04s | **~4.4x faster** |
-| **Mass Fan-Out / Fan-In** | 128 concurrent OS threads | — | ~0.01s | **Instant Join** |
+Starting a native thread costs about as much as messaging a `Worker` that is already running, and several hundred times less than starting one.
 
----
+Loading jobs takes 2-4 seconds when they need compiling, and under a millisecond when they are cached.
 
-## Running the Benchmark Suite
+## Throughput
 
-To run the complete benchmark suite locally:
+`npm run bench` runs the same TypeScript functions, from [`example/complex/workers.ts`](../example/complex/workers.ts), three ways: in plain JavaScript on V8, natively one job at a time, and natively with all 8 jobs in parallel. It also checks that all three produce identical results.
 
-```bash
-npm test
-```
+Each figure is the median of 3 runs after a warm-up. "vs. JS" compares 8 native threads with single-threaded JavaScript; "Scaling" compares them with one native thread.
+
+### Intel Xeon Platinum 8488C
+
+AWS `c7i.4xlarge` (8 cores, 16 threads), Ubuntu 24.04, Node.js 24.24.0, clang 18:
+
+| Workload (8 jobs) | JS (V8) | Native, 1 thread | Native, 8 threads | vs. JS | Scaling |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Recursive fib(38) | 2494 ms | 1421 ms | 178 ms | **14.0x** | 8.0x |
+| Monte Carlo pi (50M samples) | 1949 ms | 1509 ms | 189 ms | **10.3x** | 8.0x |
+| Pairwise distances (100 bodies) | 587 ms | 1211 ms | 152 ms | **3.9x** | 8.0x |
+| Mandelbrot (700x700) | 226 ms | 228 ms | 77 ms | **2.9x** | 3.0x |
+| Prime counting (1.5M) | 71 ms | 189 ms | 32 ms | **2.2x** | 5.9x |
+| Object allocation (16M) | 43 ms | 175 ms | 22 ms | **2.0x** | 8.0x |
+| MurmurHash3 (16M hashes) | 256 ms | 1743 ms | 219 ms | **1.2x** | 8.0x |
+| Cellular automata | 79 ms | 2229 ms | 282 ms | **0.3x** | 7.9x |
+
+### AWS Graviton3
+
+AWS `c7g.2xlarge` (8 cores), same software:
+
+| Workload (8 jobs) | JS (V8) | Native, 1 thread | Native, 8 threads | vs. JS | Scaling |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Recursive fib(38) | 4667 ms | 1261 ms | 158 ms | **29.4x** | 8.0x |
+| Monte Carlo pi (50M samples) | 2404 ms | 1572 ms | 197 ms | **12.2x** | 8.0x |
+| Prime counting (1.5M) | 132 ms | 213 ms | 37 ms | **3.5x** | 5.7x |
+| Pairwise distances (100 bodies) | 612 ms | 1499 ms | 188 ms | **3.3x** | 8.0x |
+| Mandelbrot (700x700) | 273 ms | 269 ms | 91 ms | **3.0x** | 2.9x |
+| Object allocation (16M) | 50 ms | 228 ms | 29 ms | **1.7x** | 7.9x |
+| MurmurHash3 (16M hashes) | 204 ms | 1630 ms | 204 ms | **1.0x** | 8.0x |
+| Cellular automata | 111 ms | 1777 ms | 222 ms | **0.5x** | 8.0x |
+
+### Reading the results
+
+- **Scaling is close to linear** when jobs are evenly sized. Mandelbrot and prime counting scale less because the slowest job determines the total time: split uneven work into more, smaller jobs.
+- **Single-threaded native code is often slower than V8.** V8 specializes integer code, whereas compiled jobs keep every number as a 64-bit float. Modulo and bitwise operators suffer most, so workloads dominated by them (hashing, cellular automata) may not benefit at all.

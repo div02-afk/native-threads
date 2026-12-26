@@ -1,33 +1,21 @@
+#include "jobs.h"
+#include "shared_types.h"
+#include "threads.h"
+
 #include <napi.h>
-#include "threads.h"       // ThreadHandle, spawn, join, threadResult
-#include "jobs.h"          // loadJobs, unloadJobs, spawn, getJobNames, getJobInfo
-#include "shared_types.h"  // SharedXxxWrapper classes
 
-Napi::Object Init(Napi::Env env, Napi::Object exports) {
-    // Thread & Job execution
-    exports.Set("spawn",         Napi::Function::New(env, spawn));
-    exports.Set("join",          Napi::Function::New(env, join));
-    exports.Set("threadResult",  Napi::Function::New(env, threadResult));
+static Napi::Object Init(Napi::Env env, Napi::Object exports) {
+    exports.Set("loadJobs",     Napi::Function::New(env, loadJobs, "loadJobs"));
+    exports.Set("unloadJobs",   Napi::Function::New(env, unloadJobs, "unloadJobs"));
+    exports.Set("getJobNames",  Napi::Function::New(env, getJobNames, "getJobNames"));
+    exports.Set("getJobInfo",   Napi::Function::New(env, getJobInfo, "getJobInfo"));
 
-    // Job management
-    exports.Set("loadJobs",      Napi::Function::New(env, loadJobs));
-    exports.Set("unloadJobs",    Napi::Function::New(env, unloadJobs));
-    exports.Set("getJobNames",   Napi::Function::New(env, getJobNames));
-    exports.Set("getJobInfo",    Napi::Function::New(env, getJobInfo));
+    exports.Set("spawn",        Napi::Function::New(env, spawn, "spawn"));
+    exports.Set("join",         Napi::Function::New(env, join, "join"));
+    exports.Set("threadResult", Napi::Function::New(env, threadResult, "threadResult"));
 
-    // Shared data types (JS constructors)
-    SharedIntWrapper::Init(env, exports);
-    SharedArrayBufferWrapper::Init(env, exports);
-    SharedStringWrapper::Init(env, exports);
-    SharedMutexWrapper::Init(env, exports);
-
-    // Synchronization primitives (JS constructors)
-    RWLockWrapper::Init(env, exports);
-    SemaphoreWrapper::Init(env, exports);
-    RecursiveMutexWrapper::Init(env, exports);
-    SpinLockWrapper::Init(env, exports);
-
+    defineSharedTypes(env, exports);
     return exports;
 }
 
-NODE_API_MODULE(addon, Init)
+NODE_API_MODULE(native_threads, Init)

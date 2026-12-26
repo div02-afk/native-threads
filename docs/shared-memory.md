@@ -1,111 +1,52 @@
-# Shared Memory Data Structures (`shared.*`)
+# Shared data types
 
-`native-threads` provides thread-safe, zero-copy shared memory data structures accessible concurrently across the Node.js event loop and native background OS worker threads.
+These objects keep their data in native memory, and every operation on them is thread-safe.
 
----
+## Passing shared objects to jobs
+
+Any shared object or lock can be passed to `spawn()`, and stays alive until the job finishes. Jobs only receive numbers, however:
+
+- A `SharedInt` arrives as its value at the time of the `spawn()` call. Later changes are not visible to the job.
+- Everything else arrives as an opaque address. Job code cannot dereference it, so it is only useful as an identifier.
+
+Jobs therefore cannot read or write shared memory, or take locks. Return results from the job instead, and combine them after `join()`.
 
 ## `SharedInt`
 
-Thread-safe 64-bit integer backed by native C++ atomics (`std::atomic<int64_t>`). Supports lock-free atomic operations.
+Atomic 64-bit integer.
 
 ```typescript
 class SharedInt {
-  constructor(initialValue?: number);
-  get(): number;              // Returns current 64-bit integer value
-  set(value: number): void;   // Sets value atomically
-  add(delta: number): number; // Atomically adds delta and returns new value
+  constructor(initialValue?: number); // default: 0
+  get(): number;
+  set(value: number): void;
+  add(delta: number): number; // returns the new value
 }
 ```
 
-### Example
-
-```javascript
-import { SharedInt } from "native-threads";
-
-const counter = new SharedInt(100);
-counter.add(25);
-console.log(counter.get()); // 125
-```
-
----
+Fractions are truncated. Values that are not finite or do not fit in 64 bits throw a `RangeError`. As with any JavaScript number, results beyond `Number.MAX_SAFE_INTEGER` lose precision.
 
 ## `SharedArrayBuffer`
 
-Thread-safe contiguous byte buffer backed by native C++ memory and protected by internal reader-writer locks (`std::shared_mutex`).
+Fixed-size byte buffer protected by a reader-writer lock. This is not the JavaScript built-in of the same name; import it as `shared.Buffer` to avoid shadowing.
 
 ```typescript
 class SharedArrayBuffer {
   constructor(byteLength: number);
   readonly byteLength: number;
-  read(offset: number, length: number): Buffer;
-  write(offset: number, data: Uint8Array | Buffer): void;
+  read(offset: number, length: number): Buffer; // copies; shorter near the end
+  write(offset: number, data: Uint8Array): void; // RangeError if out of bounds
 }
 ```
-
-### Example
-
-```javascript
-import { SharedArrayBuffer } from "native-threads";
-
-const buffer = new SharedArrayBuffer(1024);
-const payload = Buffer.from("High-speed shared payload 🚀");
-
-buffer.write(0, payload);
-const readBack = buffer.read(0, payload.length);
-console.log(readBack.toString("utf8"));
-```
-
----
 
 ## `SharedString`
 
-Thread-safe UTF-8 string container protected by an internal shared mutex.
+UTF-8 string protected by a reader-writer lock.
 
 ```typescript
 class SharedString {
-  constructor(initialText?: string);
-  get(): string;             // Returns snapshot of current string
-  set(value: string): void;  // Updates string value thread-safely
-}
-```
-
-### Example
-
-```javascript
-import { SharedString } from "native-threads";
-
-const state = new SharedString("initial_state");
-state.set("updated_state");
-console.log(state.get()); // "updated_state"
-```
-
----
-
-## `SharedMutex`
-
-Standard mutual exclusion lock for coordinating critical sections across concurrent operations.
-
-```typescript
-class SharedMutex {
-  constructor();
-  lock(): void;         // Blocks until lock is acquired
-  tryLock(): boolean;   // Non-blocking; returns true if lock was acquired
-  unlock(): void;       // Releases lock
-}
-```
-
-### Example
-
-```javascript
-import { SharedMutex } from "native-threads";
-
-const mutex = new SharedMutex();
-
-if (mutex.tryLock()) {
-  try {
-    // Critical section
-  } finally {
-    mutex.unlock();
-  }
+  constructor(initialText?: string); // default: ""
+  get(): string;
+  set(value: string): void;
 }
 ```

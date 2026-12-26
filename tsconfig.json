@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "target": "es2024",
+    "module": "nodenext",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "types": ["node"]
+  },
+  "files": ["index.d.ts", "test/types.ts", "test/fixtures/jobs.ts", "example/simple/workers.ts", "example/complex/workers.ts"]
+}

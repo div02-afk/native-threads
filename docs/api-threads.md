@@ -1,118 +1,52 @@
-# Thread & Job Execution API
-
-The thread execution layer manages thread lifecycles, parameter passing, asynchronous joining, and result extraction.
-
----
+# Running jobs
 
 ## `spawn(jobName, ...args)`
 
-Spawns a native OS thread (`std::thread`) dedicated to running a compiled TypeScript job function.
-
-Accepts numeric parameters and shared primitive inputs (`SharedInt`, `SharedArrayBuffer`, `SharedString`, `SharedMutex`, `RWLock`, `Semaphore`, `RecursiveMutex`, `SpinLock`), as variadic arguments or an argument array.
-
-### Signatures
+Starts a job on a new OS thread and returns an opaque handle.
 
 ```typescript
 function spawn(jobName: string, ...args: SpawnInput[]): ThreadHandle;
 function spawn(jobName: string, args: SpawnInput[]): ThreadHandle;
 ```
 
-### Parameters
-
-- `jobName` (`string`): The name of the registered TypeScript job function.
-- `...args` (`SpawnInput[]`): Numeric arguments and/or shared primitive instances matching the target function's arity.
-
-### Returns
-
-- `ThreadHandle`: An opaque reference to the spawned native thread.
-
-### Throws
-
-- `RangeError`: If `jobName` is not registered or no job library is loaded.
-- `TypeError`: If `jobName` is not a string, argument count does not match arity, or arguments are not numbers/shared primitives.
-
-### Example
-
 ```javascript
-import { spawn, SharedInt, SharedArrayBuffer } from "native-threads";
-
-// 1. Spawning with numeric arguments
-const h1 = spawn("fib", 40);
-
-// 2. Spawning with shared atomic counter & buffer
-const counter = new SharedInt(10);
-const buffer = new SharedArrayBuffer(1024);
-const h2 = spawn("sum", counter, 50);
-
-// 3. Spawning with an argument array
-const h3 = spawn("multiply", [7, 8]);
+const a = spawn("fib", 40);
+const b = spawn("multiply", [7, 8]);
+const c = spawn("fib", new SharedInt(20)); // receives 20
 ```
 
----
+Arguments are numbers or [shared objects](shared-memory.md#passing-shared-objects-to-jobs). Every job starts with fresh module-level state.
+
+Throws:
+
+- `RangeError` if no job with that name is loaded.
+- `TypeError` if the number or types of the arguments are wrong.
+- `Error` if the operating system cannot create a thread.
+
+`spawn()` does not limit concurrency. For large batches, keep the number of running jobs close to `os.availableParallelism()`.
+
+A running job does not keep the process alive unless it is being joined.
 
 ## `join(handles)`
 
-Asynchronously awaits completion of an array of `ThreadHandle`s on libuv's thread pool without blocking the Node.js event loop.
-
-### Signature
+Waits for every job to finish, without blocking the event loop or occupying a libuv worker.
 
 ```typescript
 function join(handles: (ThreadHandle | null | undefined)[]): Promise<void>;
 ```
 
-### Parameters
-
-- `handles` (`Array<ThreadHandle | null | undefined>`): List of thread handles to wait for. Nullable elements are safely ignored.
-
-### Returns
-
-- `Promise<void>`: Resolves when all threads finish execution; rejects if a thread panicked.
-
-### Example
+If any job threw, the promise rejects with the error of the first such job in the array, after all of them have finished. `null` and `undefined` entries are ignored, and a handle can be joined more than once.
 
 ```javascript
-import { spawn, join } from "native-threads";
-
-const h1 = spawn("countPrimes", 1, 500000);
-const h2 = spawn("countPrimes", 500001, 1000000);
-
-await join([h1, h2]);
-console.log("All worker threads completed!");
+const handles = [spawn("countPrimes", 1, 500000), spawn("countPrimes", 500001, 1000000)];
+await join(handles);
+const total = handles.map(threadResult).reduce((a, b) => a + b);
 ```
 
----
-
 ## `threadResult(handle)`
-
-Retrieves the numeric return value of a completed job thread.
-
-### Signature
 
 ```typescript
 function threadResult(handle: ThreadHandle): number | undefined;
 ```
 
-### Parameters
-
-- `handle` (`ThreadHandle`): The thread handle to inspect.
-
-### Returns
-
-- `number | undefined`: The return value of the job function, or `undefined` if not ready.
-
-### Throws
-
-- `Error`: If the native worker encountered a panic or unhandled exception during execution.
-- `TypeError`: If `handle` is not a valid `ThreadHandle`.
-
-### Example
-
-```javascript
-import { spawn, join, threadResult } from "native-threads";
-
-const handle = spawn("fib", 20);
-await join([handle]);
-
-const result = threadResult(handle);
-console.log("fib(20) =", result); // 6765
-```
+Returns the job's result, or `undefined` if it is still running or returns `void`. Throws the job's error if it failed.

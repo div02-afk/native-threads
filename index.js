@@ -1,214 +1,156 @@
 "use strict";
 
-const fs = require("fs");
-const path = require("path");
+const fs = require("node:fs");
+const path = require("node:path");
+const { MANIFEST_NAME, buildJobSharedLibrary } = require("./src/job_compiler");
 
-let addon;
-try {
-  addon = require("./build/Release/native_threads.node");
-} catch (e) {
+function loadAddon() {
   try {
-    addon = require("./build/Debug/native_threads.node");
-  } catch {
-    throw new Error(
-      `Failed to load native_threads.node native addon. Please ensure the addon is built: ${e.message}`
-    );
-  }
-}
-
-const { buildJobSharedLibrary } = require("./src/job_compiler");
-
-let isJobsLoaded = false;
-
-function findDefaultJobSource() {
-  const candidates = [
-    path.join(process.cwd(), ".native-threads", "jobs.manifest.json"),
-    path.join(process.cwd(), "jobs.ts"),
-    path.join(process.cwd(), "workers.ts"),
-    path.join(process.cwd(), "src", "jobs.ts"),
-    path.join(__dirname, ".native-threads", "jobs.manifest.json"),
-    path.join(__dirname, "example", "complex", "workers.ts"),
-    path.join(__dirname, "example", "simple", "workers.ts"),
-  ];
-
-  for (const c of candidates) {
-    if (fs.existsSync(c)) {
-      return c;
-    }
-  }
-  return null;
-}
-
-function loadJobs(jobPathOrManifest, options = {}) {
-  let target = jobPathOrManifest;
-  if (!target) {
-    target = findDefaultJobSource();
-    if (!target) {
+    return require("./build/Release/native_threads.node");
+  } catch (releaseError) {
+    try {
+      return require("./build/Debug/native_threads.node");
+    } catch {
       throw new Error(
-        "loadJobs(): No job source specified and default jobs.ts / .native-threads/jobs.manifest.json not found"
+        `Failed to load the native_threads.node addon. Run 'npm run build' to compile it: ${releaseError.message}`,
+        { cause: releaseError }
       );
     }
   }
-
-  // Case 1: Target is an object representing manifest
-  if (typeof target === "object" && target !== null && Array.isArray(target.exports)) {
-    const libPath = options.libraryPath || target.library;
-    if (!libPath) {
-      throw new Error("loadJobs(): manifest object must specify a library path");
-    }
-    const resolvedLib = path.resolve(process.cwd(), libPath);
-    addon.loadJobs(resolvedLib, target);
-    isJobsLoaded = true;
-    return true;
-  }
-
-  if (typeof target !== "string") {
-    throw new Error("loadJobs(jobPathOrManifest, options): argument must be a string or manifest object");
-  }
-
-  const resolved = path.resolve(process.cwd(), target);
-
-  // Case 2: Target is a .json manifest
-  if (resolved.endsWith(".json")) {
-    if (!fs.existsSync(resolved)) {
-      throw new Error(`loadJobs(): manifest file does not exist: ${resolved}`);
-    }
-    const manifest = JSON.parse(fs.readFileSync(resolved, "utf-8"));
-    const dir = path.dirname(resolved);
-    const libPath = path.resolve(dir, manifest.library);
-    addon.loadJobs(libPath, manifest);
-    isJobsLoaded = true;
-    return true;
-  }
-
-  // Case 3: Target is already a compiled shared library (.so / .dll / .dylib)
-  const ext = path.extname(resolved).toLowerCase();
-  if (ext === ".dll" || ext === ".so" || ext === ".dylib") {
-    if (!fs.existsSync(resolved)) {
-      throw new Error(`loadJobs(): library file does not exist: ${resolved}`);
-    }
-    const companionManifest = path.join(
-      path.dirname(resolved),
-      `${path.basename(resolved, ext)}.manifest.json`
-    );
-    let manifest;
-    if (fs.existsSync(companionManifest)) {
-      manifest = JSON.parse(fs.readFileSync(companionManifest, "utf-8"));
-    } else {
-      throw new Error(
-        `loadJobs(): companion manifest '${companionManifest}' not found for '${resolved}'`
-      );
-    }
-    addon.loadJobs(resolved, manifest);
-    isJobsLoaded = true;
-    return true;
-  }
-
-  // Case 4: Target is a TypeScript file or directory -> Auto-build into .native-threads and load
-  const outputDir = options.outputDir || path.join(path.dirname(resolved), ".native-threads");
-  const { libraryPath, manifest } = buildJobSharedLibrary({
-    inputPath: resolved,
-    outputDir,
-    force: options.force || false,
-    verbose: options.verbose || false,
-  });
-
-  addon.loadJobs(libraryPath, manifest);
-  isJobsLoaded = true;
-  return true;
 }
 
-function unloadJobs() {
-  addon.unloadJobs();
-  isJobsLoaded = false;
-}
-
-function ensureAutoLoaded() {
-  if (!isJobsLoaded && addon.getJobNames().length === 0) {
-    const def = findDefaultJobSource();
-    if (def) {
-      try {
-        loadJobs(def);
-      } catch {
-        // Ignore automatic fallback error
-      }
-    }
-  }
-}
-
-function spawn(jobName, ...args) {
-  ensureAutoLoaded();
-  if (typeof jobName !== "string") {
-    throw new TypeError("spawn(jobName: string, ...args): first argument must be a string job function name");
-  }
-  if (args.length === 1 && Array.isArray(args[0])) {
-    return addon.spawn(jobName, ...args[0]);
-  }
-  return addon.spawn(jobName, ...args);
-}
-
-function getJobNames() {
-  ensureAutoLoaded();
-  return addon.getJobNames();
-}
-
-function getJobInfo() {
-  ensureAutoLoaded();
-  return addon.getJobInfo();
-}
-
-const join = addon.join;
-const threadResult = addon.threadResult;
-
-const SharedInt = addon.SharedInt;
-const SharedArrayBuffer = addon.SharedArrayBuffer;
-const SharedString = addon.SharedString;
-const SharedMutex = addon.SharedMutex;
-
-const RWLock = addon.RWLock;
-const Semaphore = addon.Semaphore;
-const RecursiveMutex = addon.RecursiveMutex;
-const SpinLock = addon.SpinLock;
-
-// Grouped namespace exports
-const jobs = {
-  load: loadJobs,
-  unload: unloadJobs,
-  spawn,
-  names: getJobNames,
-  info: getJobInfo,
-  build: buildJobSharedLibrary,
-};
-
-const sync = {
+const {
+  getJobInfo: nativeJobInfo,
+  getJobNames: nativeJobNames,
+  loadJobs: nativeLoad,
+  spawn: nativeSpawn,
+  unloadJobs: nativeUnload,
+  join,
+  threadResult,
+  SharedInt,
+  SharedArrayBuffer,
+  SharedString,
   SharedMutex,
-  Mutex: SharedMutex,
   RWLock,
   Semaphore,
   RecursiveMutex,
   SpinLock,
-};
+} = loadAddon();
 
-const shared = {
-  SharedInt,
-  Int: SharedInt,
-  SharedArrayBuffer,
-  Buffer: SharedArrayBuffer,
-  SharedString,
-  String: SharedString,
-  SharedMutex,
-  Mutex: SharedMutex,
-};
+// ---------------------------------------------------------------------------
+// Job loading
+// ---------------------------------------------------------------------------
 
-const threads = {
-  spawn,
-  join,
-  result: threadResult,
-  threadResult,
-};
+// Cleared by the first explicit load or unload.
+let autoLoad = true;
+
+function findDefaultJobSource() {
+  // Sources come first so edits are never masked by an older build.
+  return ["jobs.ts", "workers.ts", "src/jobs.ts", `.native-threads/${MANIFEST_NAME}`]
+    .map((candidate) => path.resolve(candidate))
+    .find((candidate) => fs.existsSync(candidate));
+}
+
+const readManifest = (file) => JSON.parse(fs.readFileSync(file, "utf-8"));
+
+/** Finds the manifest describing a prebuilt library that was passed by path. */
+function findCompanionManifest(libraryPath) {
+  const dir = path.dirname(libraryPath);
+  const own = path.join(dir, `${path.parse(libraryPath).name}.manifest.json`);
+  if (fs.existsSync(own)) return readManifest(own);
+
+  const shared = path.join(dir, MANIFEST_NAME);
+  if (fs.existsSync(shared)) {
+    const manifest = readManifest(shared);
+    if (path.resolve(dir, manifest.library) === libraryPath) return manifest;
+  }
+  throw new Error(`loadJobs(): no manifest found for '${libraryPath}' (expected '${own}')`);
+}
+
+function resolveJobLibrary(target, options) {
+  if (Array.isArray(target?.exports)) {
+    const library = options.libraryPath || target.library;
+    if (!library) throw new Error("loadJobs(): manifest object must specify a library path");
+    return { libraryPath: path.resolve(library), manifest: target };
+  }
+  if (typeof target !== "string") {
+    throw new TypeError("loadJobs(jobPathOrManifest, options): expected a path or manifest object");
+  }
+
+  const resolved = path.resolve(target);
+  if (!fs.existsSync(resolved)) throw new Error(`loadJobs(): path does not exist: ${resolved}`);
+
+  switch (path.extname(resolved).toLowerCase()) {
+    case ".json": {
+      const manifest = readManifest(resolved);
+      return { libraryPath: path.resolve(path.dirname(resolved), manifest.library), manifest };
+    }
+    case ".dll":
+    case ".so":
+    case ".dylib":
+      return { libraryPath: resolved, manifest: findCompanionManifest(resolved) };
+    default: {
+      const sourceDir = fs.statSync(resolved).isDirectory() ? resolved : path.dirname(resolved);
+      return buildJobSharedLibrary({
+        inputPath: resolved,
+        outputDir: options.outputDir || path.join(sourceDir, ".native-threads"),
+        force: options.force,
+        verbose: options.verbose,
+      });
+    }
+  }
+}
+
+function loadJobs(jobPathOrManifest, options = {}) {
+  const target = jobPathOrManifest || findDefaultJobSource();
+  if (!target) {
+    throw new Error(
+      "loadJobs(): no job source given, and none of jobs.ts, workers.ts or src/jobs.ts exist in the working directory"
+    );
+  }
+  const { libraryPath, manifest } = resolveJobLibrary(target, options);
+  nativeLoad(libraryPath, manifest);
+  autoLoad = false;
+  return true;
+}
+
+function unloadJobs() {
+  nativeUnload();
+  autoLoad = false;
+}
+
+function ensureJobsLoaded() {
+  if (!autoLoad) return;
+  const source = findDefaultJobSource();
+  if (source) loadJobs(source);
+}
+
+function getJobNames() {
+  ensureJobsLoaded();
+  return nativeJobNames();
+}
+
+function getJobInfo() {
+  ensureJobsLoaded();
+  return nativeJobInfo();
+}
+
+function spawn(jobName, ...args) {
+  if (typeof jobName !== "string") {
+    throw new TypeError("spawn(jobName, ...args): jobName must be a string");
+  }
+  ensureJobsLoaded();
+  return args.length === 1 && Array.isArray(args[0])
+    ? nativeSpawn(jobName, ...args[0])
+    : nativeSpawn(jobName, ...args);
+}
+
+// ---------------------------------------------------------------------------
+// Exports (keep in sync with index.mjs and index.d.ts)
+// ---------------------------------------------------------------------------
 
 module.exports = {
-  // Primary thread & job APIs
+  // Threads and jobs
   spawn,
   join,
   threadResult,
@@ -218,21 +160,37 @@ module.exports = {
   getJobInfo,
   buildJobSharedLibrary,
 
-  // Shared Data Types
+  // Shared data types
   SharedInt,
   SharedArrayBuffer,
   SharedString,
-  SharedMutex,
 
-  // Synchronization Primitives
+  // Synchronization primitives
+  SharedMutex,
   RWLock,
   Semaphore,
   RecursiveMutex,
   SpinLock,
 
   // Grouped namespaces
-  jobs,
-  sync,
-  shared,
-  threads,
+  jobs: {
+    load: loadJobs,
+    unload: unloadJobs,
+    spawn,
+    names: getJobNames,
+    info: getJobInfo,
+    build: buildJobSharedLibrary,
+  },
+  threads: { spawn, join, result: threadResult, threadResult },
+  shared: {
+    SharedInt,
+    Int: SharedInt,
+    SharedArrayBuffer,
+    Buffer: SharedArrayBuffer,
+    SharedString,
+    String: SharedString,
+    SharedMutex,
+    Mutex: SharedMutex,
+  },
+  sync: { SharedMutex, Mutex: SharedMutex, RWLock, Semaphore, RecursiveMutex, SpinLock },
 };

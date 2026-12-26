@@ -1,51 +1,72 @@
 #pragma once
 
+#include "dynamic_library.h"
+
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
-struct DynamicJobMetadata {
+// Largest parameter count a job may declare. Mirrored by MAX_ARITY in
+// src/job_compiler.js.
+constexpr size_t kMaxJobArity = 16;
+
+struct JobDescriptor {
     std::string name;
     std::string symbol;
-    size_t arity;
+    size_t      arity = 0;
+    bool        returnsVoid = false;
 };
 
-struct DynamicJobEntry {
-    size_t arity;
-    void* func_ptr;
+struct JobOutcome {
+    std::optional<double> result;  // empty for void jobs and failures
+    std::string           error;   // non-empty when the job panicked
 };
 
+// A loaded job library and its resolved entry points. Immutable once loaded.
+class JobLibrary {
+public:
+    struct Job {
+        JobDescriptor descriptor;
+        void*         function = nullptr;
+    };
+
+    // Returns nullptr and sets `error` on failure.
+    static std::shared_ptr<const JobLibrary> load(
+        const std::string& path, const std::string& initSymbol,
+        const std::string& panicSinkSymbol, std::vector<JobDescriptor> exports,
+        std::string& error);
+
+    const Job* find(const std::string& name) const;
+    const std::vector<Job>& jobs() const { return jobs_; }
+
+    // Runs `job` on the calling thread. `args` must hold exactly `arity` values.
+    JobOutcome run(const Job& job, const std::vector<double>& args) const;
+
+private:
+    using InitFn      = void (*)();
+    using PanicFn     = void (*)(void* context, const uint8_t* message, size_t length, uint64_t address);
+    using PanicSinkFn = void (*)(PanicFn, void* context);
+
+    DynamicLibrary   library_;
+    InitFn           init_ = nullptr;
+    PanicSinkFn      setPanicSink_ = nullptr;
+    std::vector<Job> jobs_;
+};
+
+// Process-wide slot for the active library. Running jobs hold their own
+// reference, so replacing or unloading it never unmaps code that is executing.
 class JobRegistry {
 public:
     static JobRegistry& instance();
 
-    bool loadLibrary(const std::string& libraryPath,
-                     const std::string& initSymbolName,
-                     const std::vector<DynamicJobMetadata>& exports,
-                     std::string& errorOut);
-
-    void unloadLibrary();
-
-    bool getJobMetadata(const std::string& name, size_t& outArity) const;
-    double invoke(const std::string& name, const std::vector<double>& args);
-
-    std::vector<std::string> getJobNames() const;
-    std::unordered_map<std::string, size_t> getJobInfo() const;
+    std::shared_ptr<const JobLibrary> current() const;
+    void replace(std::shared_ptr<const JobLibrary> library);
 
 private:
-    JobRegistry() = default;
-    ~JobRegistry();
-
-    JobRegistry(const JobRegistry&) = delete;
-    JobRegistry& operator=(const JobRegistry&) = delete;
-
-    double dispatchArity(void* fn, size_t arity, const std::vector<double>& args);
-
-    mutable std::mutex mutex_;
-    std::unique_ptr<class DynamicLibrary> loaded_lib_;
-    void (*init_func_)(void) = nullptr;
-    std::unordered_map<std::string, DynamicJobEntry> jobs_;
+    mutable std::mutex                mutex_;
+    std::shared_ptr<const JobLibrary> library_;
 };

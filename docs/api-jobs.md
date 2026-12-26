@@ -1,110 +1,16 @@
-# Dynamic Job Management & JIT Compilation API
+# Loading and compiling jobs
 
-The `jobs.*` namespace provides dynamic compilation, caching, inspection, and lifecycle management for TypeScript worker jobs.
+## Writing jobs
 
----
+Every exported function in a job file becomes a job. Signatures are checked when the file is compiled:
 
-## `loadJobs(jobPathOrManifest?, options?)`
+- Up to 16 parameters, all of type `number`.
+- Returns `number` or `void`.
+- No `async`, generator or generic functions, and no optional, default, rest or destructured parameters.
 
-Compiles and dynamically loads TypeScript jobs into the native runtime.
-
-### Signature
-
-```typescript
-function loadJobs(
-  jobPathOrManifest?: string | JobManifest,
-  options?: LoadJobsOptions
-): boolean;
-```
-
-### Supported Inputs
-
-- **`.ts` file or directory**: Checks source hash; auto-compiles with `scriptc` $\rightarrow$ `clang` into `.native-threads/` if modified, then loads.
-- **`.json` manifest**: Loads precompiled shared library referenced in the manifest.
-- **`.so` / `.dll` / `.dylib` binary**: Loads precompiled binary alongside companion manifest.
-- **Omitted (`undefined`)**: Automatically discovers default `jobs.ts` or `workers.ts` in cwd.
-
-### Options (`LoadJobsOptions`)
-
-- `outputDir` (`string`): Output directory for build artifacts (default: `.native-threads`).
-- `force` (`boolean`): Force recompilation even if source files haven't changed (default: `false`).
-- `verbose` (`boolean`): Enable verbose compiler and linker logging (default: `false`).
-- `libraryPath` (`string`): Custom binary path when using object manifests.
-
-### Returns
-
-- `boolean`: `true` if loaded successfully.
-
----
-
-## `unloadJobs()`
-
-Unloads the currently loaded job shared library from memory and clears the registry.
+Both `export function` and `export const name = (...) => ...` work. Non-exported functions are unrestricted, and jobs can import helpers from other TypeScript files. Jobs run outside V8, so Node.js APIs are not available to them.
 
 ```typescript
-function unloadJobs(): void;
-```
-
----
-
-## `getJobNames()`
-
-Returns an array of all currently registered and callable job function names.
-
-```typescript
-function getJobNames(): string[];
-```
-
-**Returns:** `string[]` — e.g. `["fib", "countPrimes", "monteCarloPi"]`.
-
----
-
-## `getJobInfo()`
-
-Returns a metadata dictionary mapping registered job names to their function arity.
-
-```typescript
-function getJobInfo(): Record<string, { arity: number }>;
-```
-
-**Returns:** `Record<string, { arity: number }>` — e.g. `{ fib: { arity: 1 }, sum: { arity: 2 } }`.
-
----
-
-## `buildJobSharedLibrary(options?)`
-
-Compiles a TypeScript source file into a shared library binary and manifest without loading it into the runtime.
-
-```typescript
-function buildJobSharedLibrary(options?: LoadJobsOptions & { inputPath?: string }): {
-  libraryPath: string;
-  manifest: JobManifest;
-  cached: boolean;
-};
-```
-
----
-
-## TypeScript Job Rules & Supported Types
-
-Functions exported in your TypeScript job file are compiled directly to native C ABI functions.
-
-### 1. Supported Types
-Parameters and return values must be `number` (which compiles to native 64-bit float `double` / `f64`).
-
-### 2. Pure Compute Execution
-Job functions execute on native OS threads outside V8. They cannot access Node.js globals (`process`, `fs`, `console`) or DOM APIs.
-
-### 3. Arity Validation
-[`spawn()`](api-threads.md#spawn) strictly validates argument counts against the function's exported parameter list.
-
-### Example Valid Job File (`jobs.ts`)
-
-```typescript
-export function square(x: number): number {
-  return x * x;
-}
-
 export function gcd(a: number, b: number): number {
   while (b !== 0) {
     const t = b;
@@ -114,3 +20,58 @@ export function gcd(a: number, b: number): number {
   return a;
 }
 ```
+
+## `loadJobs(jobPathOrManifest?, options?)`
+
+Loads jobs, replacing any that are already loaded. Returns `true`, or throws if compilation or loading fails.
+
+```typescript
+function loadJobs(jobPathOrManifest?: string | JobManifest, options?: LoadJobsOptions): boolean;
+```
+
+| Input | Behaviour |
+| :--- | :--- |
+| `.ts` file | Compiled if it, or anything it imports, has changed |
+| Directory | Uses `jobs.ts` or `workers.ts` if present, otherwise every `.ts` file in it |
+| `.json` manifest | Loads the prebuilt library it refers to |
+| `.so`, `.dll`, `.dylib` | Loads the library using the manifest next to it |
+| Manifest object | Loads `options.libraryPath`, or the manifest's `library` |
+| Omitted | Uses the first of `jobs.ts`, `workers.ts`, `src/jobs.ts` and `.native-threads/jobs.manifest.json` in the working directory |
+
+| Option | Default | Description |
+| :--- | :--- | :--- |
+| `outputDir` | `.native-threads` next to the source | Where build output is stored |
+| `force` | `false` | Recompile even if nothing changed |
+| `verbose` | `false` | Show compiler output |
+| `libraryPath` | | Library to use with a manifest object |
+
+If `spawn()`, `getJobNames()` or `getJobInfo()` is called before anything has been loaded or unloaded, jobs are loaded as if by `loadJobs()` with no arguments.
+
+Jobs can be reloaded at any time. Threads that are already running finish with the code they started with.
+
+## `unloadJobs()`
+
+Clears the loaded jobs. The library stays mapped until jobs still running from it have finished.
+
+## `getJobNames()`
+
+Returns the names of the loaded jobs, in source order: `["fib", "gcd"]`.
+
+## `getJobInfo()`
+
+Returns metadata by job name: `{ fib: { arity: 1 }, gcd: { arity: 2 } }`.
+
+## `buildJobSharedLibrary(options?)`
+
+Compiles jobs without loading them, for example as a deployment step.
+
+```typescript
+function buildJobSharedLibrary(options?: {
+  inputPath?: string; // default: "jobs.ts"
+  outputDir?: string; // default: ".native-threads" in the working directory
+  force?: boolean;
+  verbose?: boolean;
+}): { libraryPath: string; manifest: JobManifest; cached: boolean };
+```
+
+Ship the output directory and load its `jobs.manifest.json`; clang is not needed on the target machine, which must have the same operating system and CPU architecture.

@@ -1,6 +1,6 @@
 {
   "name": "native-threads",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "main": "index.js",
   "types": "index.d.ts",
   "files": [
@@ -8,8 +8,7 @@
     "index.mjs",
     "index.d.ts",
     "CMakeLists.txt",
-    "src/",
-    "scripts/bin/clang"
+    "src/"
   ],
   "exports": {
     ".": {
@@ -28,7 +27,10 @@
     "install": "cmake-js compile",
     "clean": "cmake-js clean",
     "rebuild": "cmake-js rebuild",
-    "test": "node test/multithread_scenarios.js",
+    "test": "node --test \"test/*.test.js\"",
+    "typecheck": "tsc -p .",
+    "bench": "node bench/throughput.js",
+    "bench:latency": "node bench/latency.js",
     "example:simple": "node example/simple/index.js",
     "example:complex": "node example/complex/index.js"
   },
@@ -44,7 +46,7 @@
     "shared-memory"
   ],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "description": "Node.js native multithreading addon with TypeScript job compilation via scriptc",
   "repository": {
     "type": "git",
@@ -56,7 +58,7 @@
     "scriptc": "^0.0.32"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
+    "@types/node": "^24.0.0",
     "typescript": "^7.0.2"
   }
 }

@@ -1,7 +1,6 @@
 node_modules/
 build/
-.scriptc/
-.threaded/
-**/.threaded/
+.native-threads/
 *.node
+*.tgz
 .DS_Store

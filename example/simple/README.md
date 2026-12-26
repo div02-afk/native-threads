@@ -7,7 +7,7 @@ A minimal quickstart project demonstrating how to use `native-threads` with Type
 1. **Dynamic Job Loading**: Compiling and loading worker definitions on demand (`jobs.load('./workers.ts')`).
 2. **Worker Reflection**: Introspecting registered TypeScript worker functions (`jobs.names()`, `jobs.info()`).
 3. **Parallel Execution**: Spawning native OS worker threads running compiled TypeScript functions (`spawn`, `join`, `threadResult`).
-4. **Shared Memory & Worker Integration**: Passing atomic counters (`SharedInt`) directly to worker jobs (`spawn("sum", counter, 20)`).
+4. **Shared Memory & Worker Integration**: Passing the current value of an atomic counter (`SharedInt`) to a job (`spawn("sum", counter, 20)`).
 
 ## Running
 

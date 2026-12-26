@@ -1,67 +1,42 @@
 #pragma once
-#include "shared_types.h"  // brings in all SharedXxx structs + wrappers
+
+#include "job_registry.h"
+
+#include <napi.h>
+
 #include <memory>
 #include <mutex>
-#include <string>
-#include <thread>
-#include <variant>
+#include <vector>
 
-// A nullable union of the shared data types a thread may operate on.
-using SharedData = std::variant<
-    std::monostate,
-    std::shared_ptr<SharedArrayBuffer>,
-    std::shared_ptr<SharedInt>,
-    std::shared_ptr<SharedString>
->;
+class JoinRequest;
 
-struct ThreadResultState {
-    std::mutex  mutex;
-    bool        has_result = false;
-    double      result = 0;
-    std::string error;
+// Completion state shared by a job's thread, its JS handle and pending joins.
+// Any of them may outlive the others.
+class JobState {
+public:
+    // Called exactly once, from the job's thread.
+    void finish(JobOutcome outcome);
+
+    // Registers `request` to be notified on completion. Returns false, without
+    // registering, if the job has already finished.
+    bool notifyWhenDone(const std::shared_ptr<JoinRequest>& request);
+
+    // Snapshot of the outcome; empty while the job is still running.
+    JobOutcome outcome() const;
+
+private:
+    mutable std::mutex                        mutex_;
+    bool                                      done_ = false;
+    JobOutcome                                outcome_;
+    std::vector<std::shared_ptr<JoinRequest>> waiters_;
 };
 
-// ---------------------------------------------------------------------------
-// ThreadHandle
-// Owns a std::thread and the shared primitives / inputs associated with it.
-// ---------------------------------------------------------------------------
-struct ThreadHandle {
-    std::thread                        t;
-    std::vector<SharedPrimitive>       inputs;
-    bool                               joined = false;
-    std::shared_ptr<ThreadResultState> result_state =
-        std::make_shared<ThreadResultState>();
+using JobHandle = std::shared_ptr<JobState>;
 
-    // If somehow the handle is destroyed before join(), detach so we don't
-    // call std::terminate.
-    ~ThreadHandle() {
-        if (t.joinable()) t.detach();
-    }
+Napi::Value wrapHandle(Napi::Env env, JobHandle handle);
 
-    // Non-copyable, non-movable: thread handles are owned through Napi::External.
-    ThreadHandle()                               = default;
-    ThreadHandle(const ThreadHandle&)            = delete;
-    ThreadHandle& operator=(const ThreadHandle&) = delete;
-    ThreadHandle(ThreadHandle&&)                 = delete;
-    ThreadHandle& operator=(ThreadHandle&&)      = delete;
-};
-
-// ---------------------------------------------------------------------------
-// NAPI function declarations
-// ---------------------------------------------------------------------------
-
-/**
- * threadResult(handle: External<ThreadHandle>) -> number | undefined
- *
- * Reads the numeric result captured by a completed spawn thread.
- */
-Napi::Value threadResult(const Napi::CallbackInfo& info);
-
-/**
- * join(handles: Array<External<ThreadHandle>>) -> Promise<void>
- *
- * Async NAPI method.  Accepts an array of thread-handle Externals, joins
- * every thread on the libuv thread-pool, and resolves the returned promise
- * when all joins complete.
- */
+// join(handles: (ThreadHandle | null | undefined)[]) -> Promise<void>
 Napi::Value join(const Napi::CallbackInfo& info);
+
+// threadResult(handle: ThreadHandle) -> number | undefined
+Napi::Value threadResult(const Napi::CallbackInfo& info);

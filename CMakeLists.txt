@@ -4,20 +4,23 @@ project(native_threads)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-add_compile_definitions(NAPI_VERSION=7)
-
 add_library(${PROJECT_NAME} SHARED
     src/addon.cpp
-    src/threads.cpp
-    src/jobs.cpp
     src/job_registry.cpp
+    src/jobs.cpp
     src/shared_types.cpp
+    src/threads.cpp
     ${CMAKE_JS_SRC}
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
     PREFIX ""
     SUFFIX ".node"
+)
+
+target_compile_definitions(${PROJECT_NAME} PRIVATE
+    NAPI_VERSION=8
+    NAPI_CPP_EXCEPTIONS
 )
 
 execute_process(
@@ -38,9 +41,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     ${CMAKE_JS_LIB}
 )
 
-if(WIN32)
-    target_link_libraries(${PROJECT_NAME} PRIVATE advapi32 iphlpapi ws2_32)
-else()
+if(NOT WIN32)
     target_link_libraries(${PROJECT_NAME} PRIVATE ${CMAKE_DL_LIBS} pthread)
 endif()
 

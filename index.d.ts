@@ -1,15 +1,12 @@
 /// <reference types="node" />
 
 /**
- * native-threads: High-performance Node.js Native Multithreading Addon with JIT Job Compilation
- */
-
-/**
  * Opaque handle referencing a spawned native OS thread.
  */
 export type ThreadHandle = {
-  readonly __brand: unique symbol;
+  readonly [threadHandleBrand]: true;
 };
+declare const threadHandleBrand: unique symbol;
 
 /**
  * Union of thread-safe shared memory data types.
@@ -30,7 +27,9 @@ export type SharedPrimitive =
   | SpinLock;
 
 /**
- * Union of valid input values that can be passed to native worker threads or jobs.
+ * Values accepted as job arguments. Jobs always receive a number: a `SharedInt`
+ * is passed as its value at spawn time, and any other shared object as an opaque
+ * address that job code cannot dereference.
  */
 export type SpawnInput = number | SharedPrimitive;
 
@@ -38,9 +37,7 @@ export type SpawnInput = number | SharedPrimitive;
  * Metadata descriptor for a registered job function.
  */
 export interface JobMetadata {
-  /**
-   * Expected count of numeric arguments for this job function.
-   */
+  /** Number of arguments the job takes. */
   arity: number;
 }
 
@@ -50,7 +47,7 @@ export interface JobMetadata {
 export interface LoadJobsOptions {
   /**
    * Directory where compiled artifacts (.dll/.so/.dylib, manifest, cache) will be stored.
-   * @default '.native-threads'
+   * @default '.native-threads' next to the job source
    */
   outputDir?: string;
 
@@ -78,8 +75,10 @@ export interface LoadJobsOptions {
 export interface JobManifest {
   /** Relative or absolute path to the compiled shared library binary. */
   library: string;
-  /** Initialization symbol exported by the shared library. */
+  /** Symbol that initializes a job thread's runtime. */
   init_symbol?: string;
+  /** Symbol that registers the handler for uncaught errors in jobs. */
+  panic_sink_symbol?: string;
   /** Source content hash associated with the compilation artifact. */
   hash?: string;
   /** Exported job function signatures and metadata. */
@@ -113,8 +112,9 @@ export class SharedInt {
   get(): number;
 
   /**
-   * Atomically sets the 64-bit integer value.
+   * Atomically sets the 64-bit integer value. Fractions are truncated.
    * @param value New numeric value.
+   * @throws {RangeError} If `value` is not finite or does not fit in 64 bits.
    */
   set(value: number): void;
 
@@ -203,6 +203,7 @@ export class SharedMutex {
 
   /**
    * Releases ownership of the mutex.
+   * @throws {Error} If the mutex is not locked.
    */
   unlock(): void;
 }
@@ -217,13 +218,13 @@ export class RWLock {
   readLock(): void;
   /** Attempts to acquire shared read-lock without blocking. */
   tryReadLock(): boolean;
-  /** Releases shared read-lock. */
+  /** Releases shared read-lock. Throws if no read lock is held. */
   readUnlock(): void;
   /** Blocks until exclusive write-lock is acquired. */
   writeLock(): void;
   /** Attempts to acquire exclusive write-lock without blocking. */
   tryWriteLock(): boolean;
-  /** Releases exclusive write-lock. */
+  /** Releases exclusive write-lock. Throws if it is not held. */
   writeUnlock(): void;
 }
 
@@ -268,7 +269,7 @@ export class RecursiveMutex {
   lock(): void;
   /** Non-blocking attempt to acquire the recursive lock. */
   tryLock(): boolean;
-  /** Releases one level of the recursive lock. */
+  /** Releases one level of the recursive lock. Throws if this thread does not hold it. */
   unlock(): void;
 }
 
@@ -304,14 +305,12 @@ export class SpinLock {
 export function spawn(jobName: string, ...args: SpawnInput[]): ThreadHandle;
 export function spawn(jobName: string, args: SpawnInput[]): ThreadHandle;
 
-
-
 /**
- * Asynchronously awaits completion of an array of `ThreadHandle`s on libuv's thread pool without blocking the event loop.
+ * Waits for every handle to finish without blocking the event loop. Handles may be joined more than once.
  *
  * @param handles Array of thread handles to wait for. Nullable entries are safely ignored.
  * @returns A Promise resolving when all threads finish execution.
- * @throws {Error} If any thread encountered a native panic or error.
+ * Rejects, once all of them are done, with the error of the first job in the array that threw.
  */
 export function join(handles: (ThreadHandle | null | undefined)[]): Promise<void>;
 
@@ -319,8 +318,8 @@ export function join(handles: (ThreadHandle | null | undefined)[]): Promise<void
  * Retrieves the numeric return value of a completed thread handle.
  *
  * @param handle The thread handle to inspect.
- * @returns The numeric return value of the job, or `undefined` if not ready / no return value.
- * @throws {Error} If the worker failed with an error or panic.
+ * @returns The return value of the job, or `undefined` if it is still running or returns `void`.
+ * @throws {Error} If the job threw.
  */
 export function threadResult(handle: ThreadHandle): number | undefined;
 
@@ -331,7 +330,7 @@ export function threadResult(handle: ThreadHandle): number | undefined;
  *   compiles into a shared library (.dll / .so / .dylib) inside `outputDir` (.native-threads), and loads it.
  * - If a `.json` manifest path is passed, loads the referenced shared library.
  * - If a `.so` / `.dll` / `.dylib` path is passed, loads the library with its companion manifest.
- * - If omitted, automatically discovers default `jobs.ts` or `workers.ts`.
+ * - If omitted, uses `jobs.ts`, `workers.ts` or `src/jobs.ts` from the working directory.
  *
  * @param jobPathOrManifest Path to source/manifest or manifest object.
  * @param options Compilation and cache configuration options.
@@ -343,7 +342,7 @@ export function loadJobs(
 ): boolean;
 
 /**
- * Unloads the currently active job shared library from memory and clears the registry.
+ * Clears the job registry. The library is unmapped once jobs still running from it finish.
  */
 export function unloadJobs(): void;
 
@@ -363,7 +362,9 @@ export function getJobInfo(): Record<string, JobMetadata>;
  * @param options Compilation options and source input path.
  * @returns Object containing compiled library path, manifest, and cache hit status.
  */
-export function buildJobSharedLibrary(options?: LoadJobsOptions & { inputPath?: string }): {
+export function buildJobSharedLibrary(
+  options?: Omit<LoadJobsOptions, "libraryPath"> & { inputPath?: string }
+): {
   libraryPath: string;
   manifest: JobManifest;
   cached: boolean;
@@ -373,75 +374,67 @@ export function buildJobSharedLibrary(options?: LoadJobsOptions & { inputPath?: 
 // Grouped Namespaces
 // ============================================================================
 
-/**
- * Grouped namespace for dynamic job compilation and management.
- */
-export namespace jobs {
-  export const load: typeof loadJobs;
-  export const unload: typeof unloadJobs;
-  export const spawn: typeof import("native-threads").spawn;
-  export const names: typeof getJobNames;
-  export const info: typeof getJobInfo;
-  export const build: typeof buildJobSharedLibrary;
-}
+/** Job compilation and management. */
+export const jobs: {
+  readonly load: typeof loadJobs;
+  readonly unload: typeof unloadJobs;
+  readonly spawn: typeof spawn;
+  readonly names: typeof getJobNames;
+  readonly info: typeof getJobInfo;
+  readonly build: typeof buildJobSharedLibrary;
+};
 
-/**
- * Grouped namespace for concurrency and synchronization primitives.
- */
-export namespace sync {
-  export const SharedMutex: typeof import("native-threads").SharedMutex | (new () => SharedMutex);
-  export const Mutex: typeof SharedMutex;
-  export const RWLock: new () => import("native-threads").RWLock;
-  export const Semaphore: new (initialPermits?: number) => import("native-threads").Semaphore;
-  export const RecursiveMutex: new () => import("native-threads").RecursiveMutex;
-  export const SpinLock: new () => import("native-threads").SpinLock;
-}
+/** Thread execution. */
+export const threads: {
+  readonly spawn: typeof spawn;
+  readonly join: typeof join;
+  readonly result: typeof threadResult;
+  readonly threadResult: typeof threadResult;
+};
 
-/**
- * Grouped namespace for thread-safe shared data structures.
- */
-export namespace shared {
-  export const SharedInt: new (initialValue?: number) => import("native-threads").SharedInt;
-  export const Int: typeof SharedInt;
-  export const SharedArrayBuffer: new (size: number) => import("native-threads").SharedArrayBuffer;
-  export const Buffer: typeof SharedArrayBuffer;
-  export const SharedString: new (initialText?: string) => import("native-threads").SharedString;
-  export const String: typeof SharedString;
-  export const SharedMutex: new () => import("native-threads").SharedMutex;
-  export const Mutex: typeof SharedMutex;
-}
+/** Shared data structures. */
+export const shared: {
+  readonly SharedInt: typeof SharedInt;
+  readonly Int: typeof SharedInt;
+  readonly SharedArrayBuffer: typeof SharedArrayBuffer;
+  readonly Buffer: typeof SharedArrayBuffer;
+  readonly SharedString: typeof SharedString;
+  readonly String: typeof SharedString;
+  readonly SharedMutex: typeof SharedMutex;
+  readonly Mutex: typeof SharedMutex;
+};
 
-/**
- * Grouped namespace for thread execution and lifecycle management.
- */
-export namespace threads {
-  export const spawn: typeof import("native-threads").spawn;
-  export const join: typeof import("native-threads").join;
-  export const result: typeof import("native-threads").threadResult;
-  export const threadResult: typeof import("native-threads").threadResult;
-}
+/** Synchronization primitives. */
+export const sync: {
+  readonly SharedMutex: typeof SharedMutex;
+  readonly Mutex: typeof SharedMutex;
+  readonly RWLock: typeof RWLock;
+  readonly Semaphore: typeof Semaphore;
+  readonly RecursiveMutex: typeof RecursiveMutex;
+  readonly SpinLock: typeof SpinLock;
+};
 
 declare const nativeThreads: {
-  spawn: typeof spawn;
-  join: typeof join;
-  threadResult: typeof threadResult;
-  loadJobs: typeof loadJobs;
-  unloadJobs: typeof unloadJobs;
-  getJobNames: typeof getJobNames;
-  getJobInfo: typeof getJobInfo;
-  buildJobSharedLibrary: typeof buildJobSharedLibrary;
-  SharedInt: typeof SharedInt;
-  SharedArrayBuffer: typeof SharedArrayBuffer;
-  SharedString: typeof SharedString;
-  SharedMutex: typeof SharedMutex;
-  RWLock: typeof RWLock;
-  Semaphore: typeof Semaphore;
-  RecursiveMutex: typeof RecursiveMutex;
-  SpinLock: typeof SpinLock;
-  jobs: typeof jobs;
-  sync: typeof sync;
-  shared: typeof shared;
-  threads: typeof threads;
+  readonly spawn: typeof spawn;
+  readonly join: typeof join;
+  readonly threadResult: typeof threadResult;
+  readonly loadJobs: typeof loadJobs;
+  readonly unloadJobs: typeof unloadJobs;
+  readonly getJobNames: typeof getJobNames;
+  readonly getJobInfo: typeof getJobInfo;
+  readonly buildJobSharedLibrary: typeof buildJobSharedLibrary;
+  readonly SharedInt: typeof SharedInt;
+  readonly SharedArrayBuffer: typeof SharedArrayBuffer;
+  readonly SharedString: typeof SharedString;
+  readonly SharedMutex: typeof SharedMutex;
+  readonly RWLock: typeof RWLock;
+  readonly Semaphore: typeof Semaphore;
+  readonly RecursiveMutex: typeof RecursiveMutex;
+  readonly SpinLock: typeof SpinLock;
+  readonly jobs: typeof jobs;
+  readonly threads: typeof threads;
+  readonly shared: typeof shared;
+  readonly sync: typeof sync;
 };
 
 export default nativeThreads;

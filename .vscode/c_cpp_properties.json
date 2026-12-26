@@ -9,7 +9,7 @@
         "${env:USERPROFILE}\\.cmake-js\\node-x64\\v22.13.1\\include\\node"
       ],
       "defines": [
-        "NAPI_VERSION=7",
+        "NAPI_VERSION=8",
         "_WINDOWS",
         "WIN32"
       ],

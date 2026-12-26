@@ -4,93 +4,66 @@
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
 #include <windows.h>
-using LibHandle = HMODULE;
 #else
 #include <dlfcn.h>
-using LibHandle = void*;
 #endif
 
+// RAII owner of a dynamically loaded library. Paths are UTF-8.
 class DynamicLibrary {
 public:
-    DynamicLibrary() : handle_(nullptr) {}
+    DynamicLibrary() = default;
+    ~DynamicLibrary() { close(); }
 
-    ~DynamicLibrary() {
-        close();
-    }
-
-    // Non-copyable
-    DynamicLibrary(const DynamicLibrary&) = delete;
+    DynamicLibrary(const DynamicLibrary&)            = delete;
     DynamicLibrary& operator=(const DynamicLibrary&) = delete;
 
-    // Movable
-    DynamicLibrary(DynamicLibrary&& other) noexcept : handle_(other.handle_) {
-        other.handle_ = nullptr;
-    }
-
-    DynamicLibrary& operator=(DynamicLibrary&& other) noexcept {
-        if (this != &other) {
-            close();
-            handle_ = other.handle_;
-            other.handle_ = nullptr;
-        }
-        return *this;
-    }
-
-    bool load(const std::string& path, std::string& errorOut) {
+    bool load(const std::string& path, std::string& error) {
         close();
-
 #ifdef _WIN32
-        handle_ = LoadLibraryA(path.c_str());
+        int length = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+        std::wstring wide(length > 0 ? length : 1, L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, &wide[0], length);
+
+        handle_ = LoadLibraryW(wide.c_str());
         if (!handle_) {
-            DWORD err = GetLastError();
-            LPSTR msgBuf = nullptr;
-            size_t size = FormatMessageA(
-                FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-                NULL, err, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
-                (LPSTR)&msgBuf, 0, NULL
-            );
-            if (size > 0 && msgBuf != nullptr) {
-                errorOut = "LoadLibrary failed: " + std::string(msgBuf, size);
-                LocalFree(msgBuf);
-            } else {
-                errorOut = "LoadLibrary failed with error code: " + std::to_string(err);
-            }
-            return false;
+            error = "LoadLibrary failed for '" + path + "' (error " +
+                    std::to_string(GetLastError()) + ")";
         }
 #else
-        // Clear any existing error
-        dlerror();
         handle_ = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
         if (!handle_) {
-            const char* err = dlerror();
-            errorOut = err ? err : "Unknown dlopen error";
-            return false;
+            const char* reason = dlerror();
+            error = reason ? reason : "unknown dlopen error";
         }
 #endif
-        return true;
+        return handle_ != nullptr;
     }
 
-    void* getSymbol(const std::string& symbolName) const {
+    void* symbol(const std::string& name) const {
         if (!handle_) return nullptr;
 #ifdef _WIN32
-        return reinterpret_cast<void*>(GetProcAddress(handle_, symbolName.c_str()));
+        return reinterpret_cast<void*>(GetProcAddress(handle_, name.c_str()));
 #else
-        return dlsym(handle_, symbolName.c_str());
+        return dlsym(handle_, name.c_str());
 #endif
-    }
-
-    void close() {
-        if (handle_) {
-#ifdef _WIN32
-            FreeLibrary(handle_);
-#else
-            dlclose(handle_);
-#endif
-            handle_ = nullptr;
-        }
     }
 
 private:
-    LibHandle handle_;
+    void close() {
+        if (!handle_) return;
+#ifdef _WIN32
+        FreeLibrary(handle_);
+#else
+        dlclose(handle_);
+#endif
+        handle_ = nullptr;
+    }
+
+#ifdef _WIN32
+    HMODULE handle_ = nullptr;
+#else
+    void* handle_ = nullptr;
+#endif
 };

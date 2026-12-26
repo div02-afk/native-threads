@@ -1,37 +1,28 @@
-# Core Architecture & JIT Lifecycle
-
-`native-threads` achieves near-native multithreading performance by transpiling pure TypeScript compute jobs to native C, linking them into dynamic shared libraries, and executing them on dedicated OS threads (`std::thread`) via Node-API.
-
----
-
-## Architectural Workflow
+# Architecture
 
 ```mermaid
 graph LR
-    A["TypeScript Source<br>(jobs.ts)"] --> B["scriptc Profile<br>(C Transpilation)"]
-    B --> C["Shared Library<br>(.so / .dll / .dylib)"]
-    C --> D["JobRegistry<br>(Native Addon)"]
-    D --> E["Native OS Threads<br>(std::thread)"]
-    E --> F["Promise & Return Value"]
+    A["jobs.ts"] -->|scriptc| B["static archive"]
+    B -->|clang| C["shared library<br>+ manifest"]
+    C -->|dlopen / LoadLibrary| D["JobRegistry"]
+    D -->|spawn| E["std::thread"]
+    E -->|join| F["Promise"]
 ```
 
----
+## Compilation ([`src/job_compiler.js`](../src/job_compiler.js))
 
-## Execution Stages
+1. The job files and everything they import are hashed, together with the platform, CPU architecture and `scriptc` version. If the manifest in the output directory has the same hash, its library is reused.
+2. Exported signatures are parsed, and an entry module that forwards to them is generated.
+3. `scriptc` compiles the entry module to a static archive, which `clang` links into a shared library.
+4. The library is published as `jobs-<hash>.<ext>` next to `jobs.manifest.json`. The hash is part of the name because platform loaders return the already-loaded image when the same path is opened twice.
 
-### 1. Content Hashing & Change Detection
-- Computes a cryptographic SHA-256 hash of the target TypeScript source code.
-- If the hash matches an existing compiled binary in `.native-threads/`, compilation is skipped and the cached library is loaded immediately in milliseconds.
+Builds happen in a private temporary directory and are published with renames, so processes can build the same jobs concurrently.
 
-### 2. Transpilation & Native Compilation
-- **Transpilation**: Uses `@scriptc/compiler` to transpile exported TypeScript functions into optimized ANSI C code.
-- **Compilation & Linking**: Invokes the platform C compiler toolchain (`clang` or `gcc`) to generate a shared library (`.so` on Linux, `.dll` on Windows, `.dylib` on macOS) exporting the C ABI symbols.
+## Execution ([`src/`](../src/))
 
-### 3. Dynamic Runtime Loading
-- Dynamically loads the shared library into the active Node.js process using native `dlopen` / `dlsym` (POSIX) or `LoadLibrary` / `GetProcAddress` (Windows).
-- Function pointers and arity metadata are registered into the native [`JobRegistry`](../src/job_registry.h).
+- `job_registry` owns the loaded library. Each running job holds a reference to it, so unloading or replacing it never unmaps code that is executing.
+- `jobs` implements loading and `spawn()`. Each job runs on its own thread, with its own instance of the `scriptc` runtime.
+- `threads` implements `join()` and `threadResult()`. The last job to finish settles the promise through a thread-safe function, so nothing waits on the libuv thread pool.
+- `shared_types` implements the shared data types and locks.
 
-### 4. Zero-Copy Thread Execution
-- When [`spawn(jobName, ...args)`](api-threads.md#spawn) is called, arguments (numeric values and/or shared primitive pointers) are forwarded to a newly spawned `std::thread`.
-- Compute executes directly on native hardware outside the V8 isolate.
-- Completion and numeric return values or errors are routed asynchronously to JavaScript promises via libuv worker threads without blocking the event loop.
+Compiled code cannot unwind: by default, an uncaught error aborts the process. The addon registers a handler for each job that jumps back to the thread's entry point and records the message, which `join()` reports. Memory still held by the failed job is not reclaimed.

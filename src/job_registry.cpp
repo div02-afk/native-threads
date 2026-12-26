@@ -1,138 +1,173 @@
 #include "job_registry.h"
-#include "dynamic_library.h"
 
-#include <stdexcept>
+#include <algorithm>
+#include <csetjmp>
+#include <cstring>
+#include <utility>
+
+namespace {
+
+// ---------------------------------------------------------------------------
+// Calling a C function whose arity is only known at runtime
+// ---------------------------------------------------------------------------
+
+template <size_t>
+using Double = double;
+
+template <typename Return, size_t... I>
+Return callWith(void* function, const double* args, std::index_sequence<I...>) {
+    (void)args;  // unused when arity is 0
+    return reinterpret_cast<Return (*)(Double<I>...)>(function)(args[I]...);
+}
+
+template <typename Return, size_t Arity = 0>
+Return call(void* function, size_t arity, const double* args) {
+    if constexpr (Arity < kMaxJobArity) {
+        if (arity != Arity) return call<Return, Arity + 1>(function, arity, args);
+    }
+    return callWith<Return>(function, args, std::make_index_sequence<Arity>{});
+}
+
+// ---------------------------------------------------------------------------
+// Panic recovery
+//
+// Compiled jobs have no unwinder: an uncaught `throw` or runtime trap reports
+// to the registered sink and then abort()s the process if the sink returns.
+// Leaving the sink with longjmp is the recovery path scriptc documents.
+// ---------------------------------------------------------------------------
+
+struct PanicTrap {
+    std::jmp_buf resume;
+    char         message[1024];
+};
+
+void onPanic(void* context, const uint8_t* message, size_t length, uint64_t) {
+    auto* trap = static_cast<PanicTrap*>(context);
+    size_t copied = std::min(length, sizeof trap->message - 1);
+    std::memcpy(trap->message, message, copied);
+    trap->message[copied] = '\0';
+    std::longjmp(trap->resume, 1);
+}
+
+struct Call {
+    void       (*init)();
+    void*        function;
+    size_t       arity;
+    bool         returnsVoid;
+    const double* args;
+};
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4611)  // setjmp with C++ destructors: none live here
+#endif
+
+// Returns false if the job panicked. longjmp skips destructors, so this frame
+// must only ever hold trivially destructible objects.
+bool runGuarded(PanicTrap& trap, const Call& target, double& result) {
+    if (setjmp(trap.resume) != 0) return false;
+    if (target.init) target.init();
+    if (target.returnsVoid) {
+        call<void>(target.function, target.arity, target.args);
+    } else {
+        result = call<double>(target.function, target.arity, target.args);
+    }
+    return true;
+}
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
+// scriptc sends "\x01<text>\x1f<code>\x1f<symbol>"; keep the readable text.
+std::string panicText(const char* raw) {
+    std::string text(raw);
+    if (!text.empty() && text.front() == '\x01') text.erase(0, 1);
+    text.erase(std::min(text.find('\x1f'), text.size()));
+
+    for (const std::string prefix : {"Uncaught ", "scriptc: "}) {
+        if (text.compare(0, prefix.size(), prefix) == 0) text.erase(0, prefix.size());
+    }
+    while (!text.empty() && (text.back() == '\n' || text.back() == ' ')) text.pop_back();
+    return text.empty() ? "unknown panic" : text;
+}
+
+}  // namespace
+
+// ===========================================================================
+// JobLibrary
+// ===========================================================================
+
+std::shared_ptr<const JobLibrary> JobLibrary::load(
+    const std::string& path, const std::string& initSymbol,
+    const std::string& panicSinkSymbol, std::vector<JobDescriptor> exports,
+    std::string& error) {
+    auto library = std::make_shared<JobLibrary>();
+    if (!library->library_.load(path, error)) return nullptr;
+
+    library->init_ = reinterpret_cast<InitFn>(library->library_.symbol(initSymbol));
+    library->setPanicSink_ =
+        reinterpret_cast<PanicSinkFn>(library->library_.symbol(panicSinkSymbol));
+
+    library->jobs_.reserve(exports.size());
+    for (auto& descriptor : exports) {
+        if (descriptor.arity > kMaxJobArity) {
+            error = "job '" + descriptor.name + "' declares " + std::to_string(descriptor.arity) +
+                    " parameters (maximum " + std::to_string(kMaxJobArity) + ")";
+            return nullptr;
+        }
+        void* function = library->library_.symbol(descriptor.symbol);
+        if (!function) {
+            error = "symbol '" + descriptor.symbol + "' for job '" + descriptor.name +
+                    "' not found in " + path;
+            return nullptr;
+        }
+        library->jobs_.push_back({std::move(descriptor), function});
+    }
+    return library;
+}
+
+const JobLibrary::Job* JobLibrary::find(const std::string& name) const {
+    auto it = std::find_if(jobs_.begin(), jobs_.end(),
+                           [&](const Job& job) { return job.descriptor.name == name; });
+    return it == jobs_.end() ? nullptr : &*it;
+}
+
+JobOutcome JobLibrary::run(const Job& job, const std::vector<double>& args) const {
+    PanicTrap trap;
+    // The sink is per thread, so every job thread registers its own.
+    if (setPanicSink_) setPanicSink_(onPanic, &trap);
+
+    const Call target{init_, job.function, job.descriptor.arity, job.descriptor.returnsVoid,
+                      args.data()};
+    double value = 0;
+    const bool completed = runGuarded(trap, target, value);
+    if (setPanicSink_) setPanicSink_(nullptr, nullptr);
+
+    JobOutcome outcome;
+    if (!completed) {
+        outcome.error = "Job '" + job.descriptor.name + "' failed: " + panicText(trap.message);
+    } else if (!job.descriptor.returnsVoid) {
+        outcome.result = value;
+    }
+    return outcome;
+}
+
+// ===========================================================================
+// JobRegistry
+// ===========================================================================
 
 JobRegistry& JobRegistry::instance() {
-    static JobRegistry instance;
-    return instance;
+    static JobRegistry registry;
+    return registry;
 }
 
-JobRegistry::~JobRegistry() {
-    unloadLibrary();
-}
-
-bool JobRegistry::loadLibrary(const std::string& libraryPath,
-                              const std::string& initSymbolName,
-                              const std::vector<DynamicJobMetadata>& exports,
-                              std::string& errorOut) {
+std::shared_ptr<const JobLibrary> JobRegistry::current() const {
     std::lock_guard<std::mutex> lock(mutex_);
-
-    auto lib = std::make_unique<DynamicLibrary>();
-    if (!lib->load(libraryPath, errorOut)) {
-        return false;
-    }
-
-    void (*initFn)(void) = nullptr;
-    if (!initSymbolName.empty()) {
-        void* sym = lib->getSymbol(initSymbolName);
-        if (sym) {
-            initFn = reinterpret_cast<void(*)(void)>(sym);
-        }
-    }
-
-    std::unordered_map<std::string, DynamicJobEntry> newJobs;
-    for (const auto& exp : exports) {
-        void* fn = lib->getSymbol(exp.symbol);
-        if (!fn) {
-            errorOut = "Failed to resolve job symbol '" + exp.symbol + "' (for '" + exp.name + "') in " + libraryPath;
-            return false;
-        }
-        newJobs[exp.name] = { exp.arity, fn };
-    }
-
-    // Replace current loaded library and jobs
-    loaded_lib_ = std::move(lib);
-    init_func_ = initFn;
-    jobs_ = std::move(newJobs);
-
-    return true;
+    return library_;
 }
 
-void JobRegistry::unloadLibrary() {
+void JobRegistry::replace(std::shared_ptr<const JobLibrary> library) {
     std::lock_guard<std::mutex> lock(mutex_);
-    jobs_.clear();
-    init_func_ = nullptr;
-    if (loaded_lib_) {
-        loaded_lib_->close();
-        loaded_lib_.reset();
-    }
-}
-
-bool JobRegistry::getJobMetadata(const std::string& name, size_t& outArity) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto it = jobs_.find(name);
-    if (it == jobs_.end()) {
-        return false;
-    }
-    outArity = it->second.arity;
-    return true;
-}
-
-double JobRegistry::dispatchArity(void* fn, size_t arity, const std::vector<double>& args) {
-    if (!fn) {
-        throw std::runtime_error("Null job function pointer");
-    }
-    switch (arity) {
-        case 0: return reinterpret_cast<double(*)()>(fn)();
-        case 1: return reinterpret_cast<double(*)(double)>(fn)(args[0]);
-        case 2: return reinterpret_cast<double(*)(double, double)>(fn)(args[0], args[1]);
-        case 3: return reinterpret_cast<double(*)(double, double, double)>(fn)(args[0], args[1], args[2]);
-        case 4: return reinterpret_cast<double(*)(double, double, double, double)>(fn)(args[0], args[1], args[2], args[3]);
-        case 5: return reinterpret_cast<double(*)(double, double, double, double, double)>(fn)(args[0], args[1], args[2], args[3], args[4]);
-        case 6: return reinterpret_cast<double(*)(double, double, double, double, double, double)>(fn)(args[0], args[1], args[2], args[3], args[4], args[5]);
-        case 7: return reinterpret_cast<double(*)(double, double, double, double, double, double, double)>(fn)(args[0], args[1], args[2], args[3], args[4], args[5], args[6]);
-        case 8: return reinterpret_cast<double(*)(double, double, double, double, double, double, double, double)>(fn)(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]);
-        case 9: return reinterpret_cast<double(*)(double, double, double, double, double, double, double, double, double)>(fn)(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8]);
-        case 10: return reinterpret_cast<double(*)(double, double, double, double, double, double, double, double, double, double)>(fn)(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9]);
-        default:
-            throw std::runtime_error("Unsupported job arity: " + std::to_string(arity));
-    }
-}
-
-double JobRegistry::invoke(const std::string& name, const std::vector<double>& args) {
-    void* fn = nullptr;
-    size_t arity = 0;
-    void (*initFn)(void) = nullptr;
-
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = jobs_.find(name);
-        if (it == jobs_.end()) {
-            throw std::runtime_error("Job function '" + name + "' is not loaded in dynamic registry");
-        }
-        fn = it->second.func_ptr;
-        arity = it->second.arity;
-        initFn = init_func_;
-    }
-
-    if (args.size() != arity) {
-        throw std::runtime_error("Job '" + name + "' expects " + std::to_string(arity) + " arguments, got " + std::to_string(args.size()));
-    }
-
-    // Initialize thread-local runtime instance if present
-    if (initFn) {
-        initFn();
-    }
-
-    return dispatchArity(fn, arity, args);
-}
-
-std::vector<std::string> JobRegistry::getJobNames() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    std::vector<std::string> names;
-    names.reserve(jobs_.size());
-    for (const auto& pair : jobs_) {
-        names.push_back(pair.first);
-    }
-    return names;
-}
-
-std::unordered_map<std::string, size_t> JobRegistry::getJobInfo() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    std::unordered_map<std::string, size_t> info;
-    for (const auto& pair : jobs_) {
-        info[pair.first] = pair.second.arity;
-    }
-    return info;
+    library_.swap(library);
 }

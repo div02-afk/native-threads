@@ -9,7 +9,7 @@ This directory contains standalone example consumer projects demonstrating how t
 
 ## Running Examples
 
-With the dynamic JIT compiler in `native-threads`, workers are automatically compiled and cached on demand when `jobs.load('./workers.ts')` is called.
+Workers are compiled and cached on demand when `jobs.load('./workers.ts')` is called, which requires `clang` (see [Requirements](../README.md#requirements)).
 
 ### Running Simple Example
 

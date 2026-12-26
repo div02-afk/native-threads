@@ -1,108 +1,136 @@
 #include "threads.h"
 
-#include <mutex>
-#include <stdexcept>
+#include <atomic>
 #include <string>
-#include <vector>
-#include <variant>
+#include <utility>
 
 // ===========================================================================
-// JoinWorker
-// Runs thread::join() calls on the libuv thread-pool so the JS event loop
-// is never blocked.  Resolves / rejects the Promise<void> it was given.
+// JoinRequest
+//
+// One pending join() call. The last job to finish schedules settlement on the
+// JS thread, so waiting occupies neither the event loop nor a libuv worker.
 // ===========================================================================
-class JoinWorker : public Napi::AsyncWorker {
+class JoinRequest : public std::enable_shared_from_this<JoinRequest> {
 public:
-    JoinWorker(Napi::Promise::Deferred      deferred,
-               std::vector<ThreadHandle*>   handles)
-        : Napi::AsyncWorker(deferred.Env()),
-          deferred_(std::move(deferred)),
-          handles_(std::move(handles)) {}
+    JoinRequest(Napi::Env env, std::vector<JobHandle> jobs)
+        : deferred_(Napi::Promise::Deferred::New(env)),
+          jobs_(std::move(jobs)),
+          settle_(Napi::ThreadSafeFunction::New(
+              env, Napi::Function::New(env, [](const Napi::CallbackInfo&) {}),
+              "native_threads.join", 0, 1)) {}
 
-    // Off the main thread — no V8 / NAPI calls allowed here.
-    void Execute() override {
-        for (auto* h : handles_) {
-            if (!h || h->joined || !h->t.joinable()) continue;
-            h->t.join();
-            h->joined = true;
-            std::lock_guard<std::mutex> lock(h->result_state->mutex);
-            if (!h->result_state->error.empty()) {
-                SetError(h->result_state->error);
+    Napi::Promise start() {
+        // `remaining_` starts at 1 so it cannot reach zero until every job has
+        // been registered.
+        for (const auto& job : jobs_) {
+            remaining_.fetch_add(1);
+            if (!job->notifyWhenDone(shared_from_this())) release();
+        }
+        release();
+        return deferred_.Promise();
+    }
+
+    // Callable from any thread.
+    void release() {
+        if (remaining_.fetch_sub(1) != 1) return;
+
+        auto* self = new std::shared_ptr<JoinRequest>(shared_from_this());
+        napi_status status = settle_.BlockingCall(
+            self, [](Napi::Env env, Napi::Function, std::shared_ptr<JoinRequest>* request) {
+                (*request)->settle(env);
+                delete request;
+            });
+        if (status != napi_ok) delete self;  // the environment is shutting down
+        settle_.Release();
+    }
+
+private:
+    void settle(Napi::Env env) {
+        for (const auto& job : jobs_) {
+            const JobOutcome outcome = job->outcome();
+            if (!outcome.error.empty()) {
+                deferred_.Reject(Napi::Error::New(env, outcome.error).Value());
                 return;
             }
         }
+        deferred_.Resolve(env.Undefined());
     }
 
-    void OnOK()                        override { deferred_.Resolve(Env().Undefined()); }
-    void OnError(const Napi::Error& e) override { deferred_.Reject(e.Value()); }
-
-private:
-    Napi::Promise::Deferred    deferred_;
-    std::vector<ThreadHandle*> handles_;
+    Napi::Promise::Deferred  deferred_;
+    std::vector<JobHandle>   jobs_;
+    std::atomic<size_t>      remaining_{1};
+    Napi::ThreadSafeFunction settle_;
 };
 
-
-
 // ===========================================================================
-// threadResult
-// JS: threadResult(handle: External<ThreadHandle>) -> number | undefined
+// JobState
 // ===========================================================================
-Napi::Value threadResult(const Napi::CallbackInfo& info) {
-    Napi::Env env = info.Env();
 
-    if (info.Length() < 1 || !info[0].IsExternal()) {
-        Napi::TypeError::New(env, "threadResult(handle: External<ThreadHandle>)")
-            .ThrowAsJavaScriptException();
-        return env.Undefined();
+void JobState::finish(JobOutcome outcome) {
+    std::vector<std::shared_ptr<JoinRequest>> waiters;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        outcome_ = std::move(outcome);
+        done_ = true;
+        waiters.swap(waiters_);
     }
+    for (const auto& waiter : waiters) waiter->release();
+}
 
-    ThreadHandle* handle = info[0].As<Napi::External<ThreadHandle>>().Data();
-    if (!handle) return env.Undefined();
+bool JobState::notifyWhenDone(const std::shared_ptr<JoinRequest>& request) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (done_) return false;
+    waiters_.push_back(request);
+    return true;
+}
 
-    std::lock_guard<std::mutex> lock(handle->result_state->mutex);
-    if (!handle->result_state->error.empty()) {
-        Napi::Error::New(env, handle->result_state->error).ThrowAsJavaScriptException();
-        return env.Undefined();
-    }
-    if (!handle->result_state->has_result) return env.Undefined();
-
-    return Napi::Number::New(env, handle->result_state->result);
+JobOutcome JobState::outcome() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return outcome_;
 }
 
 // ===========================================================================
-// join
-// JS: join(handles: Array<External<ThreadHandle>>) -> Promise<void>
+// JS bindings
 // ===========================================================================
+
+Napi::Value wrapHandle(Napi::Env env, JobHandle handle) {
+    return Napi::External<JobHandle>::New(env, new JobHandle(std::move(handle)),
+                                          [](Napi::Env, JobHandle* data) { delete data; });
+}
+
 Napi::Value join(const Napi::CallbackInfo& info) {
     Napi::Env env = info.Env();
-    auto deferred = Napi::Promise::Deferred::New(env);
-
-    if (info.Length() < 1 || !info[0].IsArray()) {
-        deferred.Reject(
-            Napi::TypeError::New(env, "join() expects an array of thread handles").Value());
+    auto reject = [env](const std::string& message) -> Napi::Value {
+        auto deferred = Napi::Promise::Deferred::New(env);
+        deferred.Reject(Napi::TypeError::New(env, message).Value());
         return deferred.Promise();
-    }
+    };
 
-    auto arr = info[0].As<Napi::Array>();
-    std::vector<ThreadHandle*> handles;
-    handles.reserve(arr.Length());
+    if (!info[0].IsArray()) return reject("join() expects an array of thread handles");
 
-    for (uint32_t i = 0; i < arr.Length(); ++i) {
-        Napi::Value elem = arr.Get(i);
-        if (elem.IsNull() || elem.IsUndefined()) continue;
-        if (!elem.IsExternal()) {
-            deferred.Reject(
-                Napi::TypeError::New(
-                    env,
-                    "join(): element at index " + std::to_string(i) +
-                        " is not a thread handle")
-                    .Value());
-            return deferred.Promise();
+    auto array = info[0].As<Napi::Array>();
+    std::vector<JobHandle> jobs;
+    jobs.reserve(array.Length());
+    for (uint32_t i = 0; i < array.Length(); ++i) {
+        Napi::Value element = array.Get(i);
+        if (element.IsNull() || element.IsUndefined()) continue;
+        if (!element.IsExternal()) {
+            return reject("join(): element at index " + std::to_string(i) +
+                          " is not a thread handle");
         }
-        handles.push_back(elem.As<Napi::External<ThreadHandle>>().Data());
+        jobs.push_back(*element.As<Napi::External<JobHandle>>().Data());
+    }
+    return std::make_shared<JoinRequest>(env, std::move(jobs))->start();
+}
+
+Napi::Value threadResult(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (!info[0].IsExternal()) {
+        throw Napi::TypeError::New(env, "threadResult(handle): expected a thread handle");
     }
 
-    auto* worker = new JoinWorker(deferred, std::move(handles));
-    worker->Queue();
-    return deferred.Promise();
+    const JobOutcome outcome = (*info[0].As<Napi::External<JobHandle>>().Data())->outcome();
+    if (!outcome.error.empty()) throw Napi::Error::New(env, outcome.error);
+    if (!outcome.result) return env.Undefined();
+    return Napi::Number::New(env, *outcome.result);
 }

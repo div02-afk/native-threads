@@ -1,79 +1,68 @@
-# Concurrency & Synchronization Primitives (`sync.*`)
+# Synchronization primitives
 
-`native-threads` includes a high-performance suite of synchronization primitives built in native C++ to coordinate threads, manage access contention, and prevent race conditions.
+> [!WARNING]
+> `lock()`, `readLock()`, `writeLock()` and `acquire()` block the calling thread. On the main thread that stops the event loop, and waiting for something only the event loop can release never returns. Prefer the `try` variants there. Compiled jobs [cannot use these locks](shared-memory.md#passing-shared-objects-to-jobs).
 
----
+| Primitive | Use |
+| :--- | :--- |
+| [`SharedMutex`](#sharedmutex) | General mutual exclusion |
+| [`RWLock`](#rwlock) | Data that is read far more often than written |
+| [`Semaphore`](#semaphore) | Limiting access to a pool of resources |
+| [`RecursiveMutex`](#recursivemutex) | Nested locking by the same thread |
+| [`SpinLock`](#spinlock) | Critical sections well under a microsecond |
 
-## Primitives Decision Matrix
+Releasing a mutex or `RWLock` that is not held throws an `Error`.
 
-| Primitive | Primary Use Case | Blocking Mechanism | Re-entrant? | Overhead |
-| :--- | :--- | :--- | :--- | :--- |
-| **[`SharedMutex`](#sharedmutex)** | General-purpose critical section protection | OS thread sleep / wake | No | Low |
-| **[`RWLock`](#rwlock)** | Read-heavy shared structures (e.g. caches) | Shared readers / Exclusive writer | No | Medium |
-| **[`Semaphore`](#semaphore)** | Bounded resource pools & worker limits | OS thread sleep / wake | N/A | Low |
-| **[`RecursiveMutex`](#recursivemutex)** | Nested / recursive function call locking | OS thread sleep / wake | **Yes** | Low |
-| **[`SpinLock`](#spinlock)** | Ultra-short critical sections (< 1μs) | Busy-wait CPU spinning (no syscall) | No | **Lowest** |
+## `SharedMutex`
 
----
+```typescript
+class SharedMutex {
+  lock(): void;
+  tryLock(): boolean;
+  unlock(): void;
+}
+```
+
+```javascript
+const mutex = new SharedMutex();
+if (mutex.tryLock()) {
+  try {
+    // critical section
+  } finally {
+    mutex.unlock();
+  }
+}
+```
 
 ## `RWLock`
 
-Reader-Writer Lock allowing multiple simultaneous readers or one exclusive writer.
-
 ```typescript
 class RWLock {
-  constructor();
-  readLock(): void;        // Blocks until shared read-lock is acquired
-  tryReadLock(): boolean;  // Non-blocking read lock attempt
-  readUnlock(): void;      // Releases read lock
-  writeLock(): void;       // Blocks until exclusive write-lock is acquired
-  tryWriteLock(): boolean; // Non-blocking write lock attempt
-  writeUnlock(): void;     // Releases write lock
+  readLock(): void;
+  tryReadLock(): boolean;
+  readUnlock(): void;
+  writeLock(): void;
+  tryWriteLock(): boolean;
+  writeUnlock(): void;
 }
 ```
-
----
 
 ## `Semaphore`
 
-Counting semaphore for resource pooling and concurrency throttling.
-
 ```typescript
 class Semaphore {
-  constructor(initialPermits?: number); // Defaults to 0
-  readonly count: number;               // Current available permit count
-  acquire(): void;                      // Blocks until permit is available, then decrements
-  tryAcquire(): boolean;                // Non-blocking; returns true if acquired
-  release(permits?: number): void;      // Increments count by permits (default: 1)
+  constructor(initialPermits?: number); // default: 0
+  readonly count: number;
+  acquire(): void;
+  tryAcquire(): boolean;
+  release(permits?: number): void; // default: 1
 }
 ```
-
----
 
 ## `RecursiveMutex`
 
-Re-entrant mutual exclusion lock allowing the same thread to acquire nested locks without self-deadlock.
-
-```typescript
-class RecursiveMutex {
-  constructor();
-  lock(): void;         // Acquires recursive lock (increments depth)
-  tryLock(): boolean;   // Non-blocking acquisition attempt
-  unlock(): void;       // Releases recursive lock (decrements depth)
-}
-```
-
----
+Has the same methods as `SharedMutex`. The owning thread can lock it repeatedly, and must unlock it the same number of times.
 
 ## `SpinLock`
 
-Low-overhead atomic spin-lock using busy-wait polling (`std::atomic_flag`). Ideal for ultra-short (<1μs) critical sections where thread context switching is too expensive.
-
-```typescript
-class SpinLock {
-  constructor();
-  lock(): void;         // Busy-waits until lock acquired (no OS context switch)
-  tryLock(): boolean;   // Single-attempt atomic test-and-set
-  unlock(): void;       // Releases atomic flag
-}
-```
+Has the same methods as `SharedMutex`, but waits by spinning on the CPU. It does not track whether it is held.

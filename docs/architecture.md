@@ -17,7 +17,7 @@ graph LR
 4. `scriptc` compiles the entry module to a static archive, which clang (on Windows, zig) links into a shared library.
 5. The library is published as `jobs-<hash>.<ext>` next to `jobs.manifest.json`. The hash is part of the name because platform loaders return the already-loaded image when the same path is opened twice.
 
-Users install `scriptc` themselves. It is looked up from the job file, the working directory and this package, in that order.
+Users install `scriptc` themselves. It is looked up from the job file, the working directory and this package, in that order. The first time it runs, it puts its own executable in place, which on Windows fails if another process is doing the same. That step therefore runs separately before the first compilation, and is retried when files are in use.
 
 Builds happen in private temporary directories and are published with renames, so processes can build the same jobs concurrently.
 

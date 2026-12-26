@@ -82,9 +82,11 @@ Current limitations:
 | Installing | CMake 3.15+ and a C++17 compiler (GCC, Clang or MSVC) |
 | Compiling jobs | `scriptc` 0.6, and `clang` on `PATH` (on Windows, [`zig`](https://ziglang.org/download/) instead) |
 
+Installing builds the addon with an install script, which npm 11 lists as unreviewed, and which later versions will block. Approve it with `npm approve-scripts native-threads`. If it was blocked, run `npm rebuild native-threads` afterwards.
+
 `scriptc` is a separate install because of its size, about 600 MB, and because applications can do without it: jobs that are already compiled load without `scriptc`, clang or zig. [Compile them before deploying](docs/api-jobs.md#deploying), or make `scriptc` a regular dependency to compile in production.
 
-Jobs can be compiled on x64 and ARM64 Linux and macOS, and on x64 Windows. The first compilation on a Windows machine takes about half a minute longer, while zig prepares its libraries.
+Jobs can be compiled on x64 and ARM64 Linux and macOS, and on x64 Windows. The first compilation on a Windows machine can take a minute or more, and longer on slow machines, while zig prepares its libraries.
 
 ## API
 
@@ -108,6 +110,15 @@ Jobs can be compiled on x64 and ARM64 Linux and macOS, and on x64 Windows. The f
 | [`SpinLock`](docs/synchronization.md#spinlock) | `sync.SpinLock` | Busy-waiting lock |
 
 Both `import` and `require` work, and type definitions are included. See [Architecture](docs/architecture.md) for how it all fits together.
+
+## Upgrading from 0.2
+
+- **`scriptc` is no longer installed automatically.** Run `npm install --save-dev scriptc@0.6` where jobs are compiled.
+- On Windows, compiling jobs needs `zig` instead of `clang`.
+- Exported functions with unsupported signatures are reported as errors instead of skipped. Fix them, or remove their `export`.
+- Releasing a lock that is not held throws, and so do out-of-range and wrongly typed values passed to shared objects.
+- Jobs are not loaded automatically after `unloadJobs()`.
+- `loadJobs()` without arguments prefers `jobs.ts`, `workers.ts` and `src/jobs.ts` over `.native-threads/jobs.manifest.json`.
 
 ## Development
 

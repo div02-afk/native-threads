@@ -400,6 +400,23 @@ function checkScriptc(scriptc, manifestPath) {
   }
 }
 
+/**
+ * scriptc puts its executable in place the first time it runs. On Windows that
+ * fails if another process, doing the same, is already running the executable.
+ */
+function setUpScriptc({ cli }) {
+  const executable = path.join(path.dirname(cli), "bin", "scriptc.exe"); // on every platform
+  for (let attempt = 1; !fs.existsSync(executable); attempt++) {
+    try {
+      run("Setting up scriptc", process.execPath, [cli, "--version"], { verbose: false });
+      return;
+    } catch (error) {
+      if (attempt === 10 || !/\b(EPERM|EACCES|EBUSY)\b/.test(error.message)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100 * attempt);
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Build
 // ---------------------------------------------------------------------------
@@ -476,6 +493,7 @@ function buildJobSharedLibrary(options = {}) {
 
     const rewriteOutput = (text) => (staged ? unstagePaths(text, staged) : text);
     run("scriptc job compilation", LINKER.command, LINKER.version, { verbose: false });
+    setUpScriptc(scriptc);
     run("scriptc job compilation", process.execPath,
       [scriptc.cli, "build", "--lib", "--profile", profile, "-o", archive], { verbose, rewriteOutput });
     linkLibrary(archive, library, staged !== null, verbose);

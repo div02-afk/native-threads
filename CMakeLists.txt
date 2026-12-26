@@ -6,6 +6,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_library(${PROJECT_NAME} SHARED
     src/addon.cpp
+    src/job_bridge.cpp
     src/job_registry.cpp
     src/jobs.cpp
     src/shared_types.cpp

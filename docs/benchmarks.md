@@ -4,6 +4,7 @@
 | :--- | :--- |
 | `npm run bench` | [Throughput](#throughput) of CPU-bound jobs, compared with plain JavaScript |
 | `npm run bench:latency` | [Latency](#latency) of starting jobs, compared with `worker_threads` |
+| `npm run bench:shared` | [Cost of shared objects](#shared-objects) inside jobs |
 
 ## Latency
 
@@ -20,6 +21,25 @@ These jobs only multiply two numbers, so the time is all overhead. Measured on a
 Starting a native thread costs about as much as messaging a `Worker` that is already running, and several hundred times less than starting one.
 
 Loading jobs takes 2-4 seconds when they need compiling, and under a millisecond when they are cached.
+
+## Shared objects
+
+The time one operation takes inside a job, with one thread using the object and with 8 threads competing for it. Same laptop as above:
+
+| Operation | Linux, 1 thread | Linux, 8 threads | Windows, 1 thread | Windows, 8 threads |
+| :--- | ---: | ---: | ---: | ---: |
+| `SharedInt.add()` | 23 ns | 226 ns | 18 ns | 222 ns |
+| `SharedArrayBuffer.getFloat64()` | 25 ns | 52 ns | 23 ns | 42 ns |
+| `SharedArrayBuffer.int32()` element read | 0.5 ns | 0.7 ns | 0.5 ns | 0.8 ns |
+| `SharedArrayBuffer.int32()` element write | 0.9 ns | 2.5 ns | 0.9 ns | 2.7 ns |
+| `SharedArrayBuffer.read()`, 4 KiB | 133 ns | 873 ns | 132 ns | 1103 ns |
+| `SharedString.get()`, 32 characters | 166 ns | 852 ns | 234 ns | 1125 ns |
+| `SharedMutex` lock and unlock | 56 ns | 1671 ns | 52 ns | 1075 ns |
+| `SpinLock` lock and unlock | 63 ns | 874 ns | 48 ns | 993 ns |
+
+[Views](shared-memory.md#views) such as `int32()` are by far the fastest way to reach many elements. The figures are for reading or writing them in order; in random order, expect several nanoseconds each.
+
+Competing for one object is far slower than using it alone: give threads separate parts of a buffer, and combine totals once at the end.
 
 ## Throughput
 

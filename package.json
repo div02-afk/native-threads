@@ -31,6 +31,7 @@
     "typecheck": "tsc -p .",
     "bench": "node bench/throughput.js",
     "bench:latency": "node bench/latency.js",
+    "bench:shared": "node bench/shared.js",
     "example:simple": "node example/simple/index.js",
     "example:complex": "node example/complex/index.js"
   },

@@ -100,20 +100,34 @@ std::string panicText(const char* raw) {
 
 std::shared_ptr<const JobLibrary> JobLibrary::load(
     const std::string& path, const std::string& initSymbol,
-    const std::string& panicSinkSymbol, std::vector<JobDescriptor> exports,
-    std::string& error) {
+    const std::string& panicSinkSymbol, const std::string& callbackSymbol,
+    const std::string& mapViewSymbol, std::vector<JobDescriptor> exports, std::string& error) {
     auto library = std::make_shared<JobLibrary>();
     if (!library->library_.load(path, error)) return nullptr;
 
     library->init_ = reinterpret_cast<InitFn>(library->library_.symbol(initSymbol));
     library->setPanicSink_ =
         reinterpret_cast<PanicSinkFn>(library->library_.symbol(panicSinkSymbol));
+    if (!callbackSymbol.empty()) {
+        library->registerCallback_ =
+            reinterpret_cast<JobBridge::RegisterFn>(library->library_.symbol(callbackSymbol));
+    }
+    if (!mapViewSymbol.empty()) {
+        library->mapView_ =
+            reinterpret_cast<JobBridge::MapViewFn>(library->library_.symbol(mapViewSymbol));
+    }
 
     library->jobs_.reserve(exports.size());
     for (auto& descriptor : exports) {
-        if (descriptor.arity > kMaxJobArity) {
-            error = "job '" + descriptor.name + "' declares " + std::to_string(descriptor.arity) +
+        if (descriptor.params.size() > kMaxJobArity) {
+            error = "job '" + descriptor.name + "' declares " + std::to_string(descriptor.params.size()) +
                     " parameters (maximum " + std::to_string(kMaxJobArity) + ")";
+            return nullptr;
+        }
+        const bool usesShared = std::any_of(descriptor.params.begin(), descriptor.params.end(),
+                                            [](size_t type) { return type != 0; });
+        if (usesShared && !library->registerCallback_) {
+            error = "job '" + descriptor.name + "' takes shared objects, but the library has no callback symbol";
             return nullptr;
         }
         void* function = library->library_.symbol(descriptor.symbol);
@@ -133,13 +147,24 @@ const JobLibrary::Job* JobLibrary::find(const std::string& name) const {
     return it == jobs_.end() ? nullptr : &*it;
 }
 
-JobOutcome JobLibrary::run(const Job& job, const std::vector<double>& args) const {
+JobOutcome JobLibrary::run(const Job& job, const std::vector<JobArgument>& args) const {
+    // Destroyed on return, which releases any locks the job left behind.
+    JobBridge bridge(args);
+    if (registerCallback_) bridge.attach(registerCallback_, mapView_);
+
+    // Compiled code sees shared objects as their argument position.
+    std::vector<double> values;
+    values.reserve(args.size());
+    for (const auto& arg : args) {
+        const bool isNumber = std::holds_alternative<std::monostate>(arg.object);
+        values.push_back(isNumber ? arg.number : static_cast<double>(values.size()));
+    }
+
     PanicTrap trap;
     // The sink is per thread, so every job thread registers its own.
     if (setPanicSink_) setPanicSink_(onPanic, &trap);
 
-    const Call target{init_, job.function, job.descriptor.arity, job.descriptor.returnsVoid,
-                      args.data()};
+    const Call target{init_, job.function, values.size(), job.descriptor.returnsVoid, values.data()};
     double value = 0;
     const bool completed = runGuarded(trap, target, value);
     if (setPanicSink_) setPanicSink_(nullptr, nullptr);

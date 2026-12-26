@@ -67,13 +67,17 @@ async function demoSharedMemory() {
   sharedStr.set("state_updated_by_controller");
   console.log(`    ✔ shared.String value: "${sharedStr.get()}"`);
 
-  // Spawning jobs with shared memory instances
-  const fibCounter = new shared.Int(20);
-  const h1 = spawn("fib", fibCounter);
-  const h2 = spawn("sum", [counter, 200]);
-  await join([h1, h2]);
-  console.log(`    ✔ fib(fibCounter=${fibCounter.get()}) = ${threadResult(h1)}`);
-  console.log(`    ✔ sum(counter=${counter.get()}..200) = ${threadResult(h2)}`);
+  // Four jobs render one image together, claiming rows from a shared counter
+  const [width, height] = [64, 24];
+  const nextRow = new shared.Int();
+  const image = new shared.Buffer(width * height);
+  const handles = Array.from({ length: 4 }, () => spawn("renderMandelbrot", nextRow, image, width, height));
+  await join(handles);
+  console.log(`    ✔ Rows rendered per thread: ${handles.map(threadResult).join(" + ")} = ${height}`);
+  for (let row = 0; row < height; row++) {
+    const pixels = [...image.read(row * width, width)];
+    console.log(`      ${pixels.map((value) => " .:-=+*%@"[Math.min(8, Math.floor(Math.log2(value + 1)))]).join("")}`);
+  }
 }
 
 async function demoSynchronization() {

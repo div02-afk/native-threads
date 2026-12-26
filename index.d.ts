@@ -27,9 +27,9 @@ export type SharedPrimitive =
   | SpinLock;
 
 /**
- * Values accepted as job arguments. Jobs always receive a number: a `SharedInt`
- * is passed as its value at spawn time, and any other shared object as an opaque
- * address that job code cannot dereference.
+ * Values accepted as job arguments. Each must match the type the job declares
+ * for that parameter; a `number` parameter also accepts a `SharedInt`, which is
+ * passed as its value at spawn time.
  */
 export type SpawnInput = number | SharedPrimitive;
 
@@ -79,6 +79,10 @@ export interface JobManifest {
   init_symbol?: string;
   /** Symbol that registers the handler for uncaught errors in jobs. */
   panic_sink_symbol?: string;
+  /** Symbol that connects jobs to shared objects. Present if any source uses them. */
+  callback_register_symbol?: string;
+  /** Symbol that lets jobs create views of shared buffers. Present likewise. */
+  map_view_symbol?: string;
   /** Source content hash associated with the compilation artifact. */
   hash?: string;
   /** Exported job function signatures and metadata. */
@@ -86,6 +90,7 @@ export interface JobManifest {
     name: string;
     symbol: string;
     arity: number;
+    /** `"f64"` for numbers, otherwise the name of a shared type. */
     params?: string[];
     returns?: string;
   }>;
@@ -93,6 +98,9 @@ export interface JobManifest {
 
 // ============================================================================
 // Shared Data Types
+//
+// Job files import these types too: `import type { SharedInt } from "native-threads"`.
+// Jobs receive instances as arguments; they cannot create them.
 // ============================================================================
 
 /**
@@ -156,6 +164,29 @@ export class SharedArrayBuffer {
    * @returns Node.js `Buffer` containing the copied slice.
    */
   read(offset: number, length: number): Buffer;
+
+  /**
+   * Views of the buffer's own memory, without copying: the fastest access there is.
+   * Writes by other threads show up in them, but nothing is synchronized. Use a lock,
+   * or give threads separate parts of the buffer. Views of 4-byte elements leave out
+   * any bytes after the last whole one.
+   */
+  bytes(): Uint8Array;
+  int32(): Int32Array;
+  uint32(): Uint32Array;
+  float32(): Float32Array;
+
+  /**
+   * Element access, atomic and without locking. `getInt32` and `getFloat64` use the
+   * platform's byte order, and `offset` must be a multiple of the element size.
+   * @throws {RangeError} If `offset` is out of bounds or misaligned.
+   */
+  getUint8(offset: number): number;
+  setUint8(offset: number, value: number): void;
+  getInt32(offset: number): number;
+  setInt32(offset: number, value: number): void;
+  getFloat64(offset: number): number;
+  setFloat64(offset: number, value: number): void;
 }
 
 /**
@@ -184,6 +215,12 @@ export class SharedString {
 // Synchronization Primitives
 // ============================================================================
 
+/*
+ * Locks belong to the thread that takes them. Waiting for one the thread already
+ * holds throws, as does releasing one it does not hold. Whatever a job still holds
+ * when it ends, or throws, is released.
+ */
+
 /**
  * Standard mutual exclusion lock for synchronizing critical sections across threads.
  */
@@ -192,6 +229,7 @@ export class SharedMutex {
 
   /**
    * Blocks the calling thread until the mutex is locked.
+   * @throws {Error} If this thread already holds it.
    */
   lock(): void;
 
@@ -203,7 +241,7 @@ export class SharedMutex {
 
   /**
    * Releases ownership of the mutex.
-   * @throws {Error} If the mutex is not locked.
+   * @throws {Error} If this thread does not hold it.
    */
   unlock(): void;
 }
@@ -280,11 +318,11 @@ export class RecursiveMutex {
 export class SpinLock {
   constructor();
 
-  /** Busy-waits until lock is acquired without yielding to the OS scheduler. */
+  /** Busy-waits until the lock is acquired, yielding to other threads if that takes long. */
   lock(): void;
   /** Single-attempt non-blocking atomic test-and-set. */
   tryLock(): boolean;
-  /** Releases the spin-lock. */
+  /** Releases the spin-lock. Throws if this thread does not hold it. */
   unlock(): void;
 }
 

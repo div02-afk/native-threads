@@ -1,7 +1,7 @@
 # Synchronization primitives
 
 > [!WARNING]
-> `lock()`, `readLock()`, `writeLock()` and `acquire()` block the calling thread. On the main thread that stops the event loop, and waiting for something only the event loop can release never returns. Prefer the `try` variants there. Compiled jobs [cannot use these locks](shared-memory.md#passing-shared-objects-to-jobs).
+> `lock()`, `readLock()`, `writeLock()` and `acquire()` block the calling thread. On the main thread that stops the event loop, and waiting for something only the event loop can release never returns. Prefer the `try` variants there.
 
 | Primitive | Use |
 | :--- | :--- |
@@ -11,7 +11,26 @@
 | [`RecursiveMutex`](#recursivemutex) | Nested locking by the same thread |
 | [`SpinLock`](#spinlock) | Critical sections well under a microsecond |
 
-Releasing a mutex or `RWLock` that is not held throws an `Error`.
+All of them can be [passed to jobs](shared-memory.md#passing-shared-objects-to-jobs):
+
+```typescript
+import type { SharedMutex, SharedArrayBuffer } from "native-threads";
+
+export function transfer(mutex: SharedMutex, accounts: SharedArrayBuffer, amount: number): void {
+  mutex.lock();
+  accounts.setFloat64(0, accounts.getFloat64(0) - amount);
+  accounts.setFloat64(8, accounts.getFloat64(8) + amount);
+  mutex.unlock();
+}
+```
+
+Except for `Semaphore`, locks belong to the thread that takes them:
+
+- Releasing a lock the thread does not hold throws an `Error`.
+- So does waiting for one it already holds, which would never return. The `try` variants return `false`. `RecursiveMutex` and nested read locks are allowed.
+- Locks a job still holds when it returns or throws are released, so other threads do not hang. Data the lock protects may have been left half-updated. Semaphore permits are not returned.
+
+Deadlocks between threads, such as two jobs taking the same two locks in opposite order, are not detected.
 
 ## `SharedMutex`
 
@@ -65,4 +84,4 @@ Has the same methods as `SharedMutex`. The owning thread can lock it repeatedly,
 
 ## `SpinLock`
 
-Has the same methods as `SharedMutex`, but waits by spinning on the CPU. It does not track whether it is held.
+Has the same methods as `SharedMutex`, but waits by spinning on the CPU. If that takes long, it lets other threads run between attempts.

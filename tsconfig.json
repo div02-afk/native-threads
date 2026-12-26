@@ -7,5 +7,14 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "files": ["index.d.ts", "test/types.ts", "test/fixtures/jobs.ts", "example/simple/workers.ts", "example/complex/workers.ts"]
+  "files": [
+    "index.d.ts",
+    "src/job_runtime.ts",
+    "bench/shared-jobs.ts",
+    "test/types.ts",
+    "test/fixtures/jobs.ts",
+    "test/fixtures/shared/jobs.ts",
+    "example/simple/workers.ts",
+    "example/complex/workers.ts"
+  ]
 }
